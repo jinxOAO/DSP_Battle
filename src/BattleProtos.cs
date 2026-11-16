@@ -1200,7 +1200,7 @@ namespace DSP_Battle
 
 
             RegisterString("恒星炮自动开火", "Star cannon auto fire", "恒星炮自动开火");
-            RegisterString("恒星炮自动开火说明", "When the void invasion is detected, if the star cannon has cooled down and fully charged, it will automatically attempt to fire at the star system.\nAutomatic firing will not set any priority.", "当虚空入侵被检测到后，如果恒星炮已冷却并充能完毕，将自动尝试向该星系开火。\n自动开火不会设定任何优先级。");
+            RegisterString("恒星炮自动开火说明", "When the void invasion is detected, if the star cannon has cooled down and fully charged, it will automatically attempt to fire at the star system.\nAutomatic firing will not set any priority. Adding <color=#ffa800dd>#N</color> at the end of a star system name will prevent the star cannon from selecting that star system as a target for automatic firing.", "当虚空入侵被检测到后，如果恒星炮已冷却并充能完毕，将自动尝试向该星系开火。\n自动开火不会设定任何优先级。在恒星系名称末尾添加<color=#ffa800dd>#N</color>会阻止恒星炮将该星系选为自动开火的目标。");
         }
 
 

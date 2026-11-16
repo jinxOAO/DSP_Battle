@@ -114,6 +114,13 @@ namespace DSP_Battle
                             MoreMegaStructure.StarCannon.currentTargetStarIndex = 0;
                             return;
                         }
+                        StarData targetStar = GameMain.galaxy.StarById(MoreMegaStructure.StarCannon.currentTargetStarIndex + 1);
+                        if(targetStar != null && targetStar.displayName.Trim().ToLower().EndsWith("#n")) // 被玩家在末尾标记的#n星系不会被自动瞄准
+                        {
+                            MoreMegaStructure.StarCannon.currentTargetStarIndex = 0;
+                            return;
+                        }
+
                         SkillTarget currentTarget = MoreMegaStructure.StarCannon.SearchNextTarget();
                         MoreMegaStructure.StarCannon.priorTargetHiveOriAstroId = currentTarget.astroId;
                         MoreMegaStructure.StarCannon.currentTargetIds = new List<int>();
