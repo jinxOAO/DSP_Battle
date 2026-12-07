@@ -21,6 +21,7 @@ namespace DSP_Battle
         public static Toggle voidInvasionToggle;
         public static UIToggle voidInvasionUITg;
         public static Text voidInvasionTitleText;
+        public static GameObject voidInvasionPulseObj;
 
         public static float propertyObjX = 0;
         public static float propertyObjY0 = -225;
@@ -29,6 +30,9 @@ namespace DSP_Battle
         public static float seedKeyObjX = 0;
         public static float seedKeyObjY0 = -251;
         public static float seedKeyObjY1 = -287;
+        public static float fastStartObjY = 0;
+        public static float voidInvasionObjY = 0;
+        public static float yStep = -36;
 
         public static Toggle DFToggle;
         public static int voidInvasionEnabledCache = 1;
@@ -46,6 +50,7 @@ namespace DSP_Battle
             }
 
             GameObject oriSettingObj = GameObject.Find("UI Root/Overlay Canvas/Galaxy Select/setting-group/stretch-transform/sandbox-mode");
+            GameObject oriParent = GameObject.Find("UI Root/Overlay Canvas/Galaxy Select/setting-group/stretch-transform");
 
             oriPropertyMultiplierObj = GameObject.Find("UI Root/Overlay Canvas/Galaxy Select/setting-group/stretch-transform/property-multiplier");
             oriSeedKeyObj = GameObject.Find("UI Root/Overlay Canvas/Galaxy Select/setting-group/stretch-transform/seed-key");
@@ -54,12 +59,40 @@ namespace DSP_Battle
             {
                 if (oriSettingObj == null)
                     return;
+
+                if (oriParent == null)
+                    return;
+
+                int childCount = oriParent.transform.childCount;
+                float lastChildY = 0;
+                for (int i = 0; i < childCount; i++)
+                {
+                    Transform child = oriParent.transform.GetChild(i);
+                    if (child.name == "seed-key")
+                    {
+                        seedKeyObjY0 = child.localPosition.y + yStep;
+                    }
+                    else if (child.name == "property-multiplier")
+                    {
+                        propertyObjY0 = child.localPosition.y + yStep;
+                    }
+                    else if (child.localPosition.y < lastChildY)
+                    {
+                        lastChildY = child.localPosition.y;
+                    }
+                }
+
+                fastStartObjY = lastChildY + yStep;
+                voidInvasionObjY = fastStartObjY + yStep;
+                seedKeyObjY1 = seedKeyObjY0 + yStep;
+                propertyObjY1 = propertyObjY0 + yStep;
+
                 fastStartObj = GameObject.Instantiate(oriSettingObj);
                 fastStartObj.name = "fast-start-mode";
                 fastStartObj.transform.SetParent(GameObject.Find("UI Root/Overlay Canvas/Galaxy Select/setting-group/stretch-transform").transform, false);
-                fastStartObj.transform.localPosition = new Vector3(0, -144, 0);
-                if(CompatManager.UniverseGenTweak)
-                    fastStartObj.transform.localPosition = new Vector3(400, -144, 0);
+                fastStartObj.transform.localPosition = new Vector3(0, fastStartObjY, 0);
+                //if(CompatManager.UniverseGenTweak)
+                //    fastStartObj.transform.localPosition = new Vector3(400, -144, 0);
                 fastStartObj.GetComponent<Text>().text = "快速开局".Translate();
                 fastStartObj.GetComponentInChildren<UIButton>().tips.tipTitle = "快速开局".Translate();
                 fastStartObj.GetComponentInChildren<UIButton>().tips.tipText = "快速开局提示".Translate();
@@ -71,21 +104,26 @@ namespace DSP_Battle
                 {
                     fastStartObj.SetActive(false);
                     fastStart = false;
+                    voidInvasionObjY -= yStep;
+                    seedKeyObjY0 -= yStep;
+                    propertyObjY0 -= yStep;
+                    seedKeyObjY1 -= yStep;
+                    propertyObjY1 -= yStep;
                 }
-                else
-                {
-                    GameObject oriDFToggleObj = GameObject.Find("UI Root/Overlay Canvas/Galaxy Select/setting-group/stretch-transform/DF-toggle");
-                    oriDFToggleObj.transform.localPosition = new Vector3(0, -180, 0);
-                    oriPropertyMultiplierObj.transform.localPosition = new Vector3(0, -225, 0);
-                    oriSeedKeyObj.transform.localPosition = new Vector3(0, -251, 0);
+                //else
+                //{
+                //    GameObject oriDFToggleObj = GameObject.Find("UI Root/Overlay Canvas/Galaxy Select/setting-group/stretch-transform/DF-toggle");
+                //    oriDFToggleObj.transform.localPosition = new Vector3(0, -180, 0);
+                //    oriPropertyMultiplierObj.transform.localPosition = new Vector3(0, -225, 0);
+                //    oriSeedKeyObj.transform.localPosition = new Vector3(0, -251, 0);
 
-                    if (CompatManager.UniverseGenTweak)
-                    {
-                        oriDFToggleObj.transform.localPosition = new Vector3(400, -180, 0);
+                //    if (CompatManager.UniverseGenTweak)
+                //    {
+                //        oriDFToggleObj.transform.localPosition = new Vector3(400, -180, 0);
 
-                        oriSeedKeyObj.transform.localPosition = new Vector3(0, -251, 0);
-                    }
-                }
+                //        oriSeedKeyObj.transform.localPosition = new Vector3(0, -251, 0);
+                //    }
+                //}
             }
             if (Configs.enableVoidInvasionUpdate)
             {
@@ -100,13 +138,18 @@ namespace DSP_Battle
                     //GameObject.DestroyImmediate(voidInvasionToggleObj.transform.Find("CheckBox"));
                     voidInvasionToggleObj.transform.Find("CheckBox").gameObject.SetActive(false);
                     voidInvasionToggleObj.transform.localScale = Vector3.one;
-                    voidInvasionToggleObj.transform.localPosition = new Vector3(0, -216, 0);
-                    if (CompatManager.UniverseGenTweak)
-                        voidInvasionToggleObj.transform.localPosition = new Vector3(400, -216, 0);
+                    voidInvasionToggleObj.transform.localPosition = new Vector3(0, voidInvasionObjY, 0);
+                    //if (CompatManager.UniverseGenTweak)
+                    //    voidInvasionToggleObj.transform.localPosition = new Vector3(400, -216, 0);
 
                     GameObject VICheckBoxObj = GameObject.Instantiate(oriToggleWithIcon, voidInvasionToggleObj.transform);
                     VICheckBoxObj.transform.localScale = Vector3.one;
                     VICheckBoxObj.transform.localPosition = new Vector3(0, -15, 0);
+                    VICheckBoxObj.transform.Find("df-icon-breath").gameObject.SetActive(false);
+                    voidInvasionPulseObj = VICheckBoxObj.transform.Find("df-icon-pulse").gameObject;
+                    VICheckBoxObj.GetComponentInChildren<UIButton>().tips.tipTitle = "虚空入侵".Translate();
+                    VICheckBoxObj.GetComponentInChildren<UIButton>().tips.tipText = "虚空入侵提示".Translate();
+
                     GameObject toggleIconObj = VICheckBoxObj.transform.Find("df-icon").gameObject;
                     toggleIconObj.name = "vi-icon";
                     voidInvasionLogo = toggleIconObj.GetComponent<Image>();
@@ -155,13 +198,10 @@ namespace DSP_Battle
 
                     voidInvasionToggleObj.SetActive(true);
                     voidInvasionTitleText.text = "虚空入侵".Translate();
-                    voidInvasionLogo.color = new Color(1f, 1f, 1f, (voidInvasionEnabledCache == 1 ? 0.86f : 0.06f) + (voidInvasionUITg.isMouseEnter ? 0.14f : 0f));
-                    if (voidInvasionToggleObj.transform.localPosition.y != -216)
+                    voidInvasionLogo.color = new Color(1f, 1f, 1f, (DspBattlePlugin.invasionActiveByDefault.Value ? 0.86f : 0.06f) + (voidInvasionUITg.isMouseEnter ? 0.14f : 0f));
+                    if (voidInvasionToggleObj.transform.localPosition.y != voidInvasionObjY)
                     {
-                        voidInvasionToggleObj.transform.localPosition = new Vector3(0, -216, 0);
-                        if (CompatManager.UniverseGenTweak)
-                            voidInvasionToggleObj.transform.localPosition = new Vector3(400, -216, 0);
-
+                        voidInvasionToggleObj.transform.localPosition = new Vector3(0, voidInvasionObjY, 0);
                     }
                 }
                 else
