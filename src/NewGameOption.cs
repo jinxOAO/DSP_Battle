@@ -176,10 +176,10 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(UIGalaxySelect), "_OnClose")]
         public static void UIGalaxySelect_OnClose(ref UIGalaxySelect __instance)
         {
-            if(fastStartObj != null)
-                GameObject.Destroy(fastStartObj);
-            if (voidInvasionToggleObj != null)
-                GameObject.Destroy(voidInvasionToggleObj);    
+            //if(fastStartObj != null)
+            //    GameObject.Destroy(fastStartObj);
+            //if (voidInvasionToggleObj != null)
+            //    GameObject.Destroy(voidInvasionToggleObj);    
         }
 
 
@@ -203,6 +203,7 @@ namespace DSP_Battle
                     {
                         voidInvasionToggleObj.transform.localPosition = new Vector3(0, voidInvasionObjY, 0);
                     }
+                    voidInvasionPulseObj.SetActive(DspBattlePlugin.invasionActiveByDefault.Value);
                 }
                 else
                 {

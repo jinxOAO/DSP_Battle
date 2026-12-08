@@ -823,7 +823,7 @@ namespace DSP_Battle
             RegisterString("遗物描述0-10", "Every time a droplet destroys an enemy, restores 2MJ power to the Mecha, and all droplets permanently obtain 10 <i>additional damage</i>. ", "水滴每击杀一个敌人，为机甲回复2MJ能量，且所有水滴永久获得+10的<i>额外伤害</i>。");
 
             RegisterString("遗物描述1-0", "Every time you unlock or upgrade a technology, random mega structures will be partially auto-constructed based on the tech's hash point", "每解锁或升级一个科技，依据其Hash点数消耗推进随机巨构的建造进度");
-            RegisterString("遗物描述1-1", "Turret supernova duration +200", "防御塔的超新星持续时间+200%");
+            RegisterString("遗物描述1-1", "Turret supernova duration +200%", "防御塔的超新星持续时间+200%");
             RegisterString("遗物描述1-2", "When the planetary shield is broken, immediately restore full shield and prevent it from recharge for 10 minutes", "行星护盾被打破时，立刻回复全部的护盾，并阻止其继续充能10min");
             RegisterString("遗物描述1-3", "For every 1% of mega structure's energy stolen by dark fog, space dark fog units in that star system take 3% <i>additional damage</i>", "巨构能量每被窃取1%，该星系的太空黑雾单位受到3%的<i>额外伤害</i>");
             RegisterString("遗物描述1-3+", "For every 1% of mega structure's energy stolen by dark fog, space dark fog units in that star system take 3% <i>additional damage</i>", "巨构能量每被窃取1%，该星系的太空黑雾单位受到<color=#d2853d>5%</color>的<i>额外伤害</i>");
