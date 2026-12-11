@@ -257,6 +257,8 @@ namespace DSP_Battle
 
         private static void Init()
         {
+            if (MP.IsNebulaClient) return;
+
             foreach (TechProto proto in LDB.techs.dataArray)
             {
                 if (proto.ID == 1901 || proto.ID == 1312) continue;

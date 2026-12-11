@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 namespace DSP_Battle
@@ -11,6 +12,13 @@ namespace DSP_Battle
     {
         public static bool clientBlocker = false;
         public static bool NebulaEnabled = false;
+
+        internal static bool IsNebulaClient => BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("dsp.nebula-multiplayer")
+            && ReadNebulaClientRole();
+
+        // 单机也会执行快速开局，只有装了 Nebula 才能调用它的 API。
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool ReadNebulaClientRole() => src.NebulaCompat.MPSyncPatcher.isClient;
 
         public static bool Sync(EDataType type)
         {
