@@ -355,9 +355,9 @@ namespace DSP_Battle
             BattleProtos.UnlockTutorials();
             BattleBGMController.InitWhenLoad();
 
-            BattleProtos.ConfigureDroplet();
+            if (BattleProtos.DropletId > 0) BattleProtos.ConfigureDroplet();
 
-            if (RendererSphere.dropletSpheres.Count != GameMain.galaxy.starCount) RendererSphere.InitAll();
+            if (GameMain.galaxy != null && RendererSphere.dropletSpheres.Count != GameMain.galaxy.starCount) RendererSphere.InitAll();
         }
 
         public void IntoOtherSave()
@@ -379,9 +379,9 @@ namespace DSP_Battle
             BattleProtos.UnlockTutorials();
             BattleBGMController.InitWhenLoad();
 
-            BattleProtos.ConfigureDroplet();
+            if (BattleProtos.DropletId > 0) BattleProtos.ConfigureDroplet();
 
-            if (RendererSphere.dropletSpheres.Count != GameMain.galaxy.starCount) RendererSphere.InitAll();
+            if (GameMain.galaxy != null && RendererSphere.dropletSpheres.Count != GameMain.galaxy.starCount) RendererSphere.InitAll();
         }
 
 

@@ -280,6 +280,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void OnUpdate()
         {
+            if (DSPGame.IsMenuDemo || BattleProtos.DropletId <= 0 || maxProbabilityBy10Minutes == null) return;
             using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
             using var sampleEventSys = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.EventSys);
             if (recorder != null && recorder.protoId > 0 && recorder.decodeType > 20)
