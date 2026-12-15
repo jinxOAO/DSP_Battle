@@ -1,10 +1,4 @@
 ﻿using HarmonyLib;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Security.Cryptography;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace DSP_Battle
@@ -46,7 +40,8 @@ namespace DSP_Battle
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UISpaceGuideEntry), "_OnLateUpdate")]
-        public static void UISpaeGuideEntryLateUpdate(ref UISpaceGuideEntry __instance)
+        public static void UISpaeGuideEntryLateUpdate(ref UISpaceGuideEntry __instance, Player ___player, Transform ___playerTrans,
+            bool ___mouseIn, ref bool ___updateColor, int ___updateCounter)
         {
             if (__instance.guideType == ESpaceGuideType.DFHive)
             {
@@ -56,43 +51,43 @@ namespace DSP_Battle
                 {
                     isVoidHive = AssaultController.alertHives[byAstroId] >= 0;
                 }
-                bool flag4 = (__instance.indicatorButton.highlighted = (__instance.player.navigation.indicatorAstroId == __instance.objId));
-                float num = (__instance.rpos - __instance.playerTrans.localPosition).magnitude - __instance.radius;
+                bool flag4 = (__instance.indicatorButton.highlighted = (___player.navigation.indicatorAstroId == __instance.objId));
+                float num = (__instance.rpos - ___playerTrans.localPosition).magnitude - __instance.radius;
                 if (isVoidHive)
                 {
                     Color color = UISpaceGuideVoidHiveColor;
-                    float num13 = 24f - __instance.player.warpState * 9f;
+                    float num13 = 24f - ___player.warpState * 9f;
                     float num14 = 1f;
-                    if (!__instance.mouseIn && !flag4)
+                    if (!___mouseIn && !flag4)
                     {
                         num14 = Mathf.InverseLerp((float)((double)num13 * 2400000.0), 9600000f, num);
                         num14 = Mathf.Pow(num14, 2f);
                     }
-                    float num15 = 0.15f - 0.15f * __instance.player.warpState;
+                    float num15 = 0.15f - 0.15f * ___player.warpState;
                     color.a = num15 + num14 * (1f - num15);
                     __instance.nameText.color = color;
                     __instance.distText.color = color;
-                    __instance.updateColor = false;
+                    ___updateColor = false;
 
                     __instance.markIcon.color = UISpaceGuideVoidHiveColor;
                 }
                 else
                 {
-                    if (__instance.updateCounter % 15 == 0 || (double)__instance.player.warpState > 0.001 || __instance.mouseIn || __instance.updateColor)
+                    if (___updateCounter % 15 == 0 || (double)___player.warpState > 0.001 || ___mouseIn || ___updateColor)
                     {
                         Color color =__instance.enemyTextColor;
-                        float num13 = 24f - __instance.player.warpState * 9f;
+                        float num13 = 24f - ___player.warpState * 9f;
                         float num14 = 1f;
-                        if (!__instance.mouseIn && !flag4)
+                        if (!___mouseIn && !flag4)
                         {
                             num14 = Mathf.InverseLerp((float)((double)num13 * 2400000.0), 9600000f, num);
                             num14 = Mathf.Pow(num14, 2f);
                         }
-                        float num15 = 0.15f - 0.15f * __instance.player.warpState;
+                        float num15 = 0.15f - 0.15f * ___player.warpState;
                         color.a = num15 + num14 * (1f - num15);
                         __instance.nameText.color = color;
                         __instance.distText.color = color;
-                        __instance.updateColor = false;
+                        ___updateColor = false;
 
                         __instance.markIcon.color = __instance.enemyColor;
                     }

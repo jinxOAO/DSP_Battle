@@ -17,7 +17,7 @@ namespace DSP_Battle
         public static List<List<int>> moduleMaxCount; // 存储规划的模块数
         public static int remindPlayerWhenDestruction = 1; // 减少模块数量时，减少后的上限少于已经建造的数量时，就拆除，是否需要提醒玩家
         // 下面不进入存档
-        static int lockLoop = 0; // 由于光矛伤害改为即时命中，此项功能已失去实际意义。为减少射击弹道飞行过程中重复锁定同一个敌人导致伤害溢出的浪费，恒星要塞的炮会依次序攻击队列中第lockLoop序号的敌人，且每次攻击后此值+1（对一个循环上限取余，循环上线取决于射击频率，原则上射击频率越快循环上限越大，循环上限loop通过FireCannon函数传入）
+        internal static readonly bool Enabled = false;
         static List<List<bool>> rocketsRequireMap; // 每帧刷新一部分，每秒进行一次完整刷新，记录是否需要发射恒星要塞组件火箭
         public static List<List<int>> moduleBuiltCount = new List<List<int>>(); // 每秒刷新，记录战斗星系的恒星要塞各模块已建成的数量
         public static double cannonChargeProgress = 0; // 战斗所在星系的光矛充能，不进入存档
@@ -69,6 +69,7 @@ namespace DSP_Battle
         {
             if (sphere == null) return false;
             int starIndex = sphere.starData.index;
+            if (rocketsRequireMap == null || (uint)starIndex >= rocketsRequireMap.Count) return false;
             int index = rocketId - 8037;
             index = Math.Min(Math.Max(0, index), 2);
             return rocketsRequireMap[starIndex][index];
@@ -190,7 +191,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void GameData_GameTick(long frameCounter)
         {
-            return;
+            if (!Enabled) return;
 
             if (RefreshDataCountDown > 0)
                 RefreshDataCountDown -= 1;
@@ -223,7 +224,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(DysonSphere), "GameTick")]
         public static void StarFortressGameTick(ref DysonSphere __instance, long gameTick)
         {
-            return;
+            if (!Enabled) return;
             int starIndex = __instance.starData.index;
 
             int cannonModuleCount = moduleBuiltCount[starIndex][1];
@@ -260,7 +261,6 @@ namespace DSP_Battle
                 //launchCount = launchCount > 50 ? 50 : launchCount;
                 for (int i = 0; i < launchCount; i++)
                 {
-                    DysonNode node = null;
                     int beginLayerIndex = rand.Next(1, 10);
                     int inc = randInc[rand.Next(0, randInc.Count)];
                     // 寻找第一个壳面

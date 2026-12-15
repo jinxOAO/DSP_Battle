@@ -108,11 +108,11 @@ namespace DSP_Battle
         static Color btnDisableColor = new Color(0.4f, 0.4f, 0.4f, 1f);
         static Color btnAbleColor = new Color(0f, 0.499f, 0.824f, 1f);
 
-        private static Sprite flagCursedBig = Resources.Load<Sprite>("Assets/DSPBattle/flagCursedBig");
+        private static Sprite flagCursedBig = Resources.Load<Sprite>("Assets/DSPBattle/flagcursedbig");
         private static Sprite alienmatrix = Resources.Load<Sprite>("Assets/DSPBattle/alienmatrix");
         private static Sprite alienmeta = Resources.Load<Sprite>("Assets/DSPBattle/alienmeta");
-        private static Sprite rNULL = Resources.Load<Sprite>("Assets/DSPBattle/rNULL");
-        private static Sprite rEmpty = Resources.Load<Sprite>("Assets/DSPBattle/rEmpty");
+        private static Sprite rNULL = Resources.Load<Sprite>("Assets/DSPBattle/rnull");
+        private static Sprite rEmpty = Resources.Load<Sprite>("Assets/DSPBattle/rempty");
         private static Sprite[,] rankType_Num = new Sprite[100, 100];
 
         public static string uiClickAudioName = "ui-click-0";
@@ -1284,7 +1284,7 @@ namespace DSP_Battle
                             //relicSlotUIBtns[slotNum].tips.corner = 6;
                             relicSlotUIBtns[slotNum].tips.width = 300;
                             //relicSlotUIBtns[slotNum].tips.delay = 0.05f;
-                            UIButtonTip uibtnt = relicSlotUIBtns[slotNum].tip as UIButtonTip;
+                            UIButtonTip uibtnt = Utils.Tip(relicSlotUIBtns[slotNum]) as UIButtonTip;
                             if (uibtnt != null) uibtnt.titleComp.supportRichText = true;
 
                             if (onlyVarTips)
@@ -1293,7 +1293,7 @@ namespace DSP_Battle
                                 {
                                     UIRelic.relicSlotUIBtns[slotNum].OnPointerExit(null);
                                     UIRelic.relicSlotUIBtns[slotNum].OnPointerEnter(null);
-                                    UIRelic.relicSlotUIBtns[slotNum].enterTime = 1;
+                                    Utils.EnterTime(UIRelic.relicSlotUIBtns[slotNum]) = 1;
                                 }
                             }
                             else // 点击按钮是否有声音反馈，只有可交互的元驱动可以在点击时有声音反馈

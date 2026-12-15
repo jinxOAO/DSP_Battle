@@ -20,16 +20,13 @@ Then just click **Start modded**, and the game will run with the mod installed.
 
 ### Install manually / 手动安装
 
-Install BepInEx from [here](https://dsp.thunderstore.io/package/xiaoye97/BepInEx/)<br/>
-Install LDBTool from [here](https://dsp.thunderstore.io/package/xiaoye97/LDBTool/)<br/>
-Install DSPModSave from [here](https://dsp.thunderstore.io/package/CommonAPI/DSPModSave/)<br/>
-Install CommonAPI from [here](https://dsp.thunderstore.io/package/CommonAPI/CommonAPI/)<br/>
-Install MoreMegaStructure from [here](https://dsp.thunderstore.io/package/jinxOAO/MoreMegaStructure/)<br/>
+Install [BepInEx](https://dsp.thunderstore.io/package/xiaoye97/BepInEx/), DSPCore and [MoreMegaStructure](https://dsp.thunderstore.io/package/jinxOAO/MoreMegaStructure/) using the versions listed in [manifest.json](manifest.json). Place `DSP_Battle.dll` and `dspbattletex` together in the same folder under `BepInEx/plugins`.
 
-Then download the mod manully and unzip into `plugins` (including the `dll` and `dspbattletex` file).
+请按 [manifest.json](manifest.json) 列出的版本安装 BepInEx、DSPCore 和更多巨构，然后把 `DSP_Battle.dll` 和 `dspbattletex` 放在 `BepInEx/plugins` 下的同一个文件夹里。
 
-在上述地址安装框架和几个前置mod，然后将本mod解压到`plugins`目录（包括`dll`和`dspbattletex`文件）。
+Keep the matching `.moddsv` file next to your old save so DSPCore can import the mod data. You can rebind the event chain (backquote) and authorization panel (L) in the game's key settings.
 
+读取旧存档时，请保留同目录下的同名 `.moddsv` 文件，DSPCore 会从中导入深空来敌的数据。默认按反引号键打开事件链，按 L 打开授权面板。你可以在游戏的按键设置里修改这两个快捷键。
 
 ## Compatibility / 兼容性
 This mod is compatible with GenesisBook now.    

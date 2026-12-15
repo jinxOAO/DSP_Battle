@@ -159,6 +159,21 @@ namespace DSP_Battle
         public int decodeTimeNeed;
         public int decodeTimeSpend;
 
+        // 旧档用万位表示请求类型。DSPCore 分配的五位原型编号另用十万位保存其最高位。
+        internal static int ProtoRequest(int kind, int id) => kind * 10000 + id % 10000 + id / 10000 * 100000;
+
+        internal static int RequestKind(int code, out int id)
+        {
+            id = code % 10000;
+            if (code >= 10000 && code < 40000) return code / 10000;
+            if (code >= 110000 && code < 140000)
+            {
+                id += 10000;
+                return (code - 100000) / 10000;
+            }
+            return 0;
+        }
+
         public void Export(BinaryWriter w)
         {
             w.Write(protoId);
@@ -198,9 +213,14 @@ namespace DSP_Battle
             level = r.ReadInt32();
             requestLen = r.ReadInt32();
             requestId = new int[requestLen];
+            var remap = DSPCore.Saves.CurrentProtoIdRemap;
             for (int i = 0; i < requestLen; i++)
             {
-                requestId[i] = r.ReadInt32();
+                int code = r.ReadInt32();
+                int kind = RequestKind(code, out int id);
+                if (remap != null && kind != 0 && id != 0)
+                    code = ProtoRequest(kind, kind == 3 ? remap.MapTech(id) : remap.MapItem(id));
+                requestId[i] = code;
             }
             requestCount = new int[requestLen];
             for (int i = 0; i < requestLen; i++)
@@ -311,8 +331,7 @@ namespace DSP_Battle
                         {
                             index = (index + 1) % count;
                         }
-                        actual += EventSystem.alterItems[realLevel][index].Item1;
-                        requestId[i] = actual;
+                        requestId[i] = ProtoRequest(code, EventSystem.alterItems[realLevel][index].Item1);
                         requestCount[i] = EventSystem.alterItems[realLevel][index].Item2;
                     }
                     else if (code == 3) // 暂时替换为任意科技，需要重写

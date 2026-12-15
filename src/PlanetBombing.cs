@@ -1,14 +1,7 @@
 ﻿using HarmonyLib;
 using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
-using xiaoye97;
-using static System.Collections.Specialized.BitVector32;
-using static UnityEngine.EventSystems.EventTrigger;
 
 namespace DSP_Battle
 {
@@ -50,6 +43,9 @@ namespace DSP_Battle
 
         public static int bombItemId = 1606;
 
+        private static Vector3 GetVertical(Vector3 direction) => direction.x == 0
+            ? Vector3.right : new Vector3(-direction.z / direction.x, 0, 1).normalized;
+
         public static void InitWhenLoad()
         {
             isPurgeBombing = false;
@@ -60,8 +56,7 @@ namespace DSP_Battle
             guideCoolDown = 0;
             fireWorkCountDown = 0;
             haveGotNewYearGift = false;
-            if (MoreMegaStructure.MoreMegaStructure.GenesisCompatibility)
-                bombItemId = 7613;
+            bombItemId = src.Compat.CompatManager.BombItemId;
         }
 
 
@@ -285,7 +280,7 @@ namespace DSP_Battle
                 return;
             }
             Vector3 toCenterDir = GameMain.mainPlayer.uPosition - GameMain.localPlanet.uPosition;
-            Vector3 horizontalDir = MoreMegaStructure.Utils.GetVertical(toCenterDir);
+            Vector3 horizontalDir = GetVertical(toCenterDir);
             horizontalDir = (Quaternion.AngleAxis((float)Utils.RandDouble() * 360, toCenterDir) * horizontalDir).normalized;
 
             //if (toCenterDir.magnitude >= GameMain.galaxy.astrosData[GameMain.localPlanet.astroId].uRadius + 10)
@@ -354,7 +349,7 @@ namespace DSP_Battle
                 return;
             }
             Vector3 toCenterDir = GameMain.mainPlayer.uPosition - GameMain.localPlanet.uPosition;
-            Vector3 horizontalDir = MoreMegaStructure.Utils.GetVertical(toCenterDir);
+            Vector3 horizontalDir = GetVertical(toCenterDir);
             horizontalDir = (Quaternion.AngleAxis((float)Utils.RandDouble() * 360, toCenterDir) * horizontalDir).normalized;
 
             //if (toCenterDir.magnitude >= GameMain.galaxy.astrosData[GameMain.localPlanet.astroId].uRadius + 10)
@@ -428,7 +423,7 @@ namespace DSP_Battle
             ptr3.uRot = GameMain.mainPlayer.uRotation;
 
             Vector3 toCenterDir = GameMain.mainPlayer.uPosition - GameMain.localPlanet.uPosition;
-            Vector3 horizontalDir = MoreMegaStructure.Utils.GetVertical(toCenterDir);
+            Vector3 horizontalDir = GetVertical(toCenterDir);
             horizontalDir = (Quaternion.AngleAxis((float)Utils.RandDouble() * 360, toCenterDir) * horizontalDir).normalized;
 
             float velocity;
@@ -467,7 +462,6 @@ namespace DSP_Battle
             PlanetFactory factory = GameMain.localPlanet?.factory;
             if(factory == null) return;
             int num = 0;
-            float num2 = float.MaxValue;
             VectorLF3 playerSkillTargetU = skillSystem.playerSkillTargetU;
             AstroData[] galaxyAstros = sector.galaxyAstros;
             if (factory != null)

@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UI;
 
 namespace DSP_Battle
@@ -217,7 +212,7 @@ namespace DSP_Battle
                 purgeButtonObj.SetActive(false);
             }
 
-            if (GameMain.history.TechUnlocked(1997)) // 科技解锁才能使用引导太阳轰炸
+            if (GameMain.history.TechUnlocked(BattleProtos.GuideTechId)) // 科技解锁才能使用引导太阳轰炸
             {
                 guideButtonObj.SetActive(true);
 
