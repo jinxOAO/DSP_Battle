@@ -4,7 +4,7 @@
   "version_number": "3.4.26",
   "dependencies": [
     "xiaoye97-BepInEx-5.4.17",
-    "MengLei-DSPCore-0.1.0",
+    "DSPModding-DSPCore-0.1.0",
     "jinxOAO-MoreMegaStructure-2.0.4"
   ],
   "website_url": "https://github.com/ckcz123/DSP_Battle"
