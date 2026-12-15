@@ -1,11 +1,7 @@
-﻿using HarmonyLib;
+﻿using DSPCore;
+using HarmonyLib;
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Linq;
-using System.Reflection.Emit;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 
 namespace DSP_Battle
@@ -15,7 +11,27 @@ namespace DSP_Battle
     // enemyProto 8130 守卫者 modelProtoId 302
     public class DFGEliteUnits
     {
-        public const bool enabled = false;
+        internal static readonly bool Enabled = false;
+        private const int EliteId = 9128;
+
+        internal static void Register(ProtoPhaseContext data)
+        {
+            // 敌人原型与模型各自持有同一份独立预制体，避免改写原版强袭者。
+            var enemy = Utils.ShallowCopy(LDB.enemies.Select(8128));
+            var model = Utils.ShallowCopy(data.Access.FindModel(enemy.ModelIndex));
+            model.prefabDesc = Utils.ShallowCopy(model.prefabDesc);
+            model.ID = 0;
+            data.RegisterModel(model, ProtoStableId.Of("elite_raider", preferredId: 770));
+            model.Name = model.ID.ToString();
+            model.HpMax = 9999999;
+            model.prefabDesc.modelIndex = model.ID;
+            model.prefabDesc.enemyProtoId = EliteId;
+            enemy.ID = EliteId;
+            enemy.ModelIndex = model.ID;
+            enemy.prefabDesc = model.prefabDesc;
+            data.Register(typeof(EnemyProto), enemy);
+        }
+
         public static ConcurrentDictionary<int, int> eliteEnemyCombatStats = new ConcurrentDictionary<int, int>(); // 所有eliteEnemyCombatStat记录在此
 
         // 激活单位时，有概率将其变为精英单位
@@ -116,7 +132,7 @@ namespace DSP_Battle
         public static bool CreateGroundEnemyFinalPrePatchTest(ref int protoId)
         {
             if (protoId == 8128)
-                protoId = 9128;
+                protoId = EliteId;
             return true;
         }
 
@@ -133,7 +149,7 @@ namespace DSP_Battle
             ref EnemyData ptr = ref __instance.factory.enemyPool[enemyId];
             if (ptr.id != 0 && ptr.id == enemyId)
             {
-                if (ptr.protoId == 9128)
+                if (ptr.protoId == EliteId)
                     ptr.id = 8128;
             }
         }
@@ -146,7 +162,7 @@ namespace DSP_Battle
             int num = (int)(__instance.port - 1);
             switch (__instance.protoId)
             {
-                case 9128:
+                case EliteId:
                     {
                         int num2 = num / 3;
                         int num3 = num % 3;
@@ -177,16 +193,12 @@ namespace DSP_Battle
                         float num13 = Mathf.Sin(f);
                         float w = Mathf.Cos(f);
                         Quaternion quaternion = new Quaternion(normalized3.x * num13, normalized3.y * num13, normalized3.z * num13, w);
-                        Vector3 vector3;
-                        EnemyData.RotateVector(ref normalized2, ref quaternion, out vector3);
-                        Quaternion quaternion2;
-                        __instance.LookRotation(ref normalized3, ref vector3, out quaternion2);
+                        Quaternion quaternion2 = Quaternion.LookRotation(normalized3, quaternion * normalized2);
                         vector.y -= planetRadius;
                         vector.y += Mathf.Sin(num7 * 6f + (float)(num2 * 12 + num3) * 0.35f) * 0.4f;
-                        EnemyData.RotateVector(ref vector, ref baseEnemy.rot, out _pos);
-                        _pos += baseEnemy.pos;
-                        EnemyData.RotateQuaternion(ref quaternion2, ref baseEnemy.rot, out _rot);
-                        EnemyData.RotateVector(ref vector2, ref baseEnemy.rot, out _vel);
+                        _pos = baseEnemy.pos + (VectorLF3)(baseEnemy.rot * vector);
+                        _rot = baseEnemy.rot * quaternion2;
+                        _vel = baseEnemy.rot * vector2;
                         return;
                     }
             }
@@ -200,7 +212,7 @@ namespace DSP_Battle
             {
                 int port = (int)enemy.port;
                 int num = (int)(enemy.protoId - 8128);
-                if (enemy.protoId == 9128)
+                if (enemy.protoId == EliteId)
                     num = 0;
                 EnemyFormation enemyFormation = @base.forms[num];
                 Assert.True(enemyFormation.units[port] > 1);
@@ -221,7 +233,7 @@ namespace DSP_Battle
             }
             switch (__instance.protoId)
             {
-                case 9128:
+                case EliteId:
                     __instance.RunBehavior_Engage_GRaider(factory, ref enemy);
                     return;
                 default:
@@ -229,64 +241,5 @@ namespace DSP_Battle
             }
         }
 
-        // 没有这个 会数组越界
-
-        //[HarmonyPrefix]
-        //[HarmonyPatch(typeof(SpaceSector), "InitPrefabDescArray")]
-        //public static bool InitPrefabDescArrayPrefix()
-        //{
-        //    if (SpaceSector.PrefabDescByModelIndex == null)
-        //    {
-        //        ModelProto[] dataArray = LDB.models.dataArray;
-        //        SpaceSector.PrefabDescByModelIndex = new PrefabDesc[dataArray.Length + 700];
-        //        for (int i = 0; i < dataArray.Length; i++)
-        //        {
-        //            SpaceSector.PrefabDescByModelIndex[dataArray[i].ID] = dataArray[i].prefabDesc;
-        //        }
-        //    }
-        //    return false;
-        //}
-
-        [HarmonyPatch(typeof(SpaceSector), nameof(SpaceSector.InitPrefabDescArray))]
-        [HarmonyPatch(typeof(PlanetFactory), nameof(PlanetFactory.InitPrefabDescArray))]
-        [HarmonyPatch(typeof(ModelProtoSet), nameof(ModelProtoSet.OnAfterDeserialize))]
-        [HarmonyTranspiler]
-        public static IEnumerable<CodeInstruction> ModelProtoSet_OnAfterDeserialize_Transpiler(IEnumerable<CodeInstruction> instructions)
-        {
-            var matcher = new CodeMatcher(instructions);
-
-            matcher.MatchForward(false, new CodeMatch(OpCodes.Newarr));
-
-            matcher.InsertAndAdvance(new CodeInstruction(OpCodes.Pop), new CodeInstruction(OpCodes.Ldc_I4, 1024));
-
-            return matcher.InstructionEnumeration();
-        }
-
-        [HarmonyPatch(typeof(SkillSystem), MethodType.Constructor, typeof(SpaceSector))]
-        [HarmonyTranspiler]
-        public static IEnumerable<CodeInstruction> SkillSystem_Constructor_Transpiler(IEnumerable<CodeInstruction> instructions)
-        {
-            var matcher = new CodeMatcher(instructions);
-
-            matcher.MatchForward(false, new CodeMatch(OpCodes.Newarr));
-
-            do
-            {
-                matcher.InsertAndAdvance(new CodeInstruction(OpCodes.Pop), new CodeInstruction(OpCodes.Ldc_I4, 1024));
-                matcher.Advance(1).MatchForward(false, new CodeMatch(OpCodes.Newarr));
-            }
-            while (matcher.IsValid);
-
-            return matcher.InstructionEnumeration();
-        }
-
-        [HarmonyPatch(typeof(ModelProto), nameof(ModelProto.InitMaxModelIndex))]
-        [HarmonyPostfix]
-        public static void InitMaxModelIndex()
-        {
-            ModelProto.maxModelIndex = LDB.models.dataArray.Max(model => model?.ID).GetValueOrDefault();
-        }
-
-        // PlanetFactory.KillEnemyFinally还会报错，但是WreckageHandler wreckagePrefab = PlanetFactory.PrefabDescByModelIndex[(modelProto.RuinId != 0) ? modelProto.RuinId : modelProto.ID].wreckagePrefab;游戏里log了一下不是null啊？？！PlanetFactory.PrefabDescByModelIndex[770]不是null啊？！！
     }
 }

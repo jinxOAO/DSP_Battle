@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.UI;
 
 namespace DSP_Battle
@@ -194,7 +189,7 @@ namespace DSP_Battle
             {
                 purgeButtonObj.SetActive(true);
 
-                if (PlanetBombing.purgeReady)
+                if (PlanetBombing.purgeReady || (MP.Active && BombSync.OwnPurge))
                 {
                     purgeButton.enabled = true;
                     purgeBackGrayIconObj.SetActive(false);
@@ -217,11 +212,11 @@ namespace DSP_Battle
                 purgeButtonObj.SetActive(false);
             }
 
-            if (GameMain.history.TechUnlocked(1997)) // 科技解锁才能使用引导太阳轰炸
+            if (GameMain.history.TechUnlocked(BattleProtos.GuideTechId)) // 科技解锁才能使用引导太阳轰炸
             {
                 guideButtonObj.SetActive(true);
 
-                if (PlanetBombing.guideReady)
+                if (PlanetBombing.guideReady && BombSync.CanGuide)
                 {
                     guideButton.enabled = true;
                     guideBackGrayIconObj.SetActive(false);
@@ -254,6 +249,7 @@ namespace DSP_Battle
                 UIRealtimeTip.Popup("只能在行星上启动".Translate());
                 return;
             }
+            if (!PlanetBombing.guideReady || !BombSync.CanGuide || !GameMain.history.TechUnlocked(BattleProtos.GuideTechId)) return;
             PlanetBombing.LaunchGuideBombing();
         }
 
@@ -262,6 +258,17 @@ namespace DSP_Battle
             if (GameMain.localPlanet == null)
             {
                 UIRealtimeTip.Popup("只能在行星上启动".Translate());
+                return;
+            }
+            if (MP.Active && BombSync.OwnPurge)
+            {
+                BombSync.StopLocalPurge();
+                return;
+            }
+            if (Rank.rank < 7 || !PlanetBombing.purgeReady) return;
+            if (MP.IsClient)
+            {
+                BombSync.ClientRequestPurgeStart(GameMain.localPlanet.id);
                 return;
             }
             if (SkillPoints.UnusedPoints() > 0)

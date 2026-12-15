@@ -12,6 +12,7 @@ namespace DSP_Battle
         public static int resolutionY = 1080;
 
         // 以下为选择Relic的窗口
+        internal static bool ChoiceReady => Relic.canSelectNewRelic && openingCountDown < 0 && closingCountDown < 0;
         static int closingMaxCountDown = 30;
         static int openingMaxCountDown = 30;
         static int closingCountDown = -1;
@@ -108,11 +109,11 @@ namespace DSP_Battle
         static Color btnDisableColor = new Color(0.4f, 0.4f, 0.4f, 1f);
         static Color btnAbleColor = new Color(0f, 0.499f, 0.824f, 1f);
 
-        private static Sprite flagCursedBig = Resources.Load<Sprite>("Assets/DSPBattle/flagCursedBig");
+        private static Sprite flagCursedBig = Resources.Load<Sprite>("Assets/DSPBattle/flagcursedbig");
         private static Sprite alienmatrix = Resources.Load<Sprite>("Assets/DSPBattle/alienmatrix");
         private static Sprite alienmeta = Resources.Load<Sprite>("Assets/DSPBattle/alienmeta");
-        private static Sprite rNULL = Resources.Load<Sprite>("Assets/DSPBattle/rNULL");
-        private static Sprite rEmpty = Resources.Load<Sprite>("Assets/DSPBattle/rEmpty");
+        private static Sprite rNULL = Resources.Load<Sprite>("Assets/DSPBattle/rnull");
+        private static Sprite rEmpty = Resources.Load<Sprite>("Assets/DSPBattle/rempty");
         private static Sprite[,] rankType_Num = new Sprite[100, 100];
 
         public static string uiClickAudioName = "ui-click-0";
@@ -440,7 +441,6 @@ namespace DSP_Battle
         {
             selectedRelicInUI = -1;
             CloseSelectionWindow(); // 先执行立刻全关（立刻体现在closingCountDown在之后手动置为-1）
-            closingCountDown = -1;
             closingCountDown = -1; // 取消任何正在关闭的动画
             openingCountDown = openingMaxCountDown; // 如果有打开动画则是=openingMaxCountDown以此开始倒数
             relicSelectionWindowObj.SetActive(true);
@@ -454,6 +454,7 @@ namespace DSP_Battle
         // 准备进行关闭选择遗物窗口的动画
         public static void CloseSelectionWindow()
         {
+            openingCountDown = -1;
             closingCountDown = closingMaxCountDown;
             Color zero = new Color(0, 0, 0, 0);
             if (selectedRelicInUI != 0)
@@ -525,7 +526,8 @@ namespace DSP_Battle
             relic3Desc.color = norm;
             relicSelectionWindowObj.GetComponent<RectTransform>().sizeDelta = new Vector2(1000, 600);
 
-            RollNewAlternateRelics(true); // 重随并刷新
+            if (MP.IsClient) RefreshSelectionWindowUI();
+            else RollNewAlternateRelics(true);
         }
 
 
@@ -929,19 +931,22 @@ namespace DSP_Battle
 
 
         // 随机3个新的relic 并刷新显示
-        public static void RollNewAlternateRelics(bool firstRoll = false)
+        public static void RollNewAlternateRelics(bool firstRoll = false) => RollNewAlternateRelics(firstRoll, false);
+
+        internal static void RollNewAlternateRelics(bool firstRoll, bool paid)
         {
-            if (!CheckEnoughMatrixToRoll()) return;
+            if (!firstRoll && !ChoiceReady) return;
+            if (!paid && !CheckEnoughMatrixToRoll()) return;
+            if (MP.IsClient)
+            {
+                Transactions.Request(Transactions.ActionKind.Roll);
+                return;
+            }
+            if (!paid && Relic.rollCount > 0 && !Transactions.PayLocal(Transactions.ActionKind.Roll)) return;
+            ProgressSync.RelicRevision++;
             Relic.alternateRelics[0] = -1; // 三个备选遗物
             Relic.alternateRelics[1] = -1;
             Relic.alternateRelics[2] = -1;
-            if (Relic.rollCount > 0)
-            {
-                int need = Relic.basicMatrixCost << Relic.rollCount;
-                int itemId = 5201;
-                int inc = 0;
-                GameMain.mainPlayer.package.TakeTailItems(ref itemId, ref need, out inc, false);
-            }
             if (Relic.GetRelicCount() >= Relic.relicHoldMax) // 如果遗物已满，则刷新的都是删除遗物的按钮
             {
                 List<int> relicAlreadyHave = new List<int>();
@@ -1071,6 +1076,13 @@ namespace DSP_Battle
             if (closingCountDown >= 0 || openingCountDown >= 0) return; // 打开或关闭窗口过程中禁止互动
             if (Relic.canSelectNewRelic)
             {
+                if (MP.IsClient)
+                {
+                    int code = Relic.alternateRelics[selection];
+                    if (code >= 0) Transactions.Request(Transactions.ActionKind.Choose, selection);
+                    else Relic.AskRemoveRelic((-code - 1) / 100, (-code - 1) % 100, selection);
+                    return;
+                }
                 selectedRelicInUI = selection;
                 Relic.canSelectNewRelic = false;
                 if (Relic.alternateRelics[selection] >= 0)
@@ -1090,14 +1102,32 @@ namespace DSP_Battle
             }
         }
 
-        public static void AbortSelection()
+        internal static void AcceptRemoteChoice(int selection, ushort player)
         {
-            if (closingCountDown >= 0 || openingCountDown >= 0) return; // 打开或关闭窗口过程中禁止互动
+            int code = Relic.alternateRelics[selection];
+            Relic.canSelectNewRelic = false;
+            if (code >= 0) Relic.AddRelic(code / 100, code % 100, player);
+            else Relic.RemoveRelic((-code - 1) / 100, (-code - 1) % 100);
+            CloseSelectionWindow();
+            RefreshSlotsWindowUI();
+        }
+
+        public static void AbortSelection() => AbortSelection(0);
+
+        internal static void AbortSelection(ushort player)
+        {
+            if (!ChoiceReady) return;
+            if (MP.IsClient)
+            {
+                Transactions.Request(Transactions.ActionKind.Abort);
+                return;
+            }
             Relic.canSelectNewRelic = false;
             selectedRelicInUI = -1;
             int addCount = Relic.AbortReward;
             int matrixId = 5201;
-            if (!Relic.HaveRelic(4, 4)) // relic 4-4 负面效果，放弃解译不会获得黑雾矩阵
+            if (!Relic.HaveRelic(4, 4) && player != 0) Transactions.Grant(player, matrixId, addCount);
+            else if (!Relic.HaveRelic(4, 4)) // relic 4-4 负面效果，放弃解译不会获得黑雾矩阵
             {
                 GameMain.mainPlayer.TryAddItemToPackage(matrixId, addCount, 0, true);
                 Utils.UIItemUp(matrixId, addCount, 180);
@@ -1284,7 +1314,7 @@ namespace DSP_Battle
                             //relicSlotUIBtns[slotNum].tips.corner = 6;
                             relicSlotUIBtns[slotNum].tips.width = 300;
                             //relicSlotUIBtns[slotNum].tips.delay = 0.05f;
-                            UIButtonTip uibtnt = relicSlotUIBtns[slotNum].tip as UIButtonTip;
+                            UIButtonTip uibtnt = Utils.Tip(relicSlotUIBtns[slotNum]) as UIButtonTip;
                             if (uibtnt != null) uibtnt.titleComp.supportRichText = true;
 
                             if (onlyVarTips)
@@ -1293,7 +1323,7 @@ namespace DSP_Battle
                                 {
                                     UIRelic.relicSlotUIBtns[slotNum].OnPointerExit(null);
                                     UIRelic.relicSlotUIBtns[slotNum].OnPointerEnter(null);
-                                    UIRelic.relicSlotUIBtns[slotNum].enterTime = 1;
+                                    Utils.EnterTime(UIRelic.relicSlotUIBtns[slotNum]) = 1;
                                 }
                             }
                             else // 点击按钮是否有声音反馈，只有可交互的元驱动可以在点击时有声音反馈
@@ -1424,34 +1454,8 @@ namespace DSP_Battle
             if(relic == 407 && AssaultController.assaultHives!=null && AssaultController.assaultHives.Count() > 0)
             {
                 relicSlotUIBtns[index].OnPointerExit(null); // 点击后隐藏tips，防止遮挡倒计时
-                if(DspBattlePlugin.isControlDown)
-                {
-                    foreach (var ah in AssaultController.assaultHives)
-                    {
-                        if(ah.state == EAssaultHiveState.Assemble && ah.time > 3600 || Configs.developerMode)
-                        {
-                            int maxAdvanceTime = Math.Min(3600, ah.time - 3600);
-                            if (Configs.developerMode)
-                                maxAdvanceTime = Math.Min(3600, ah.time);
-                            ah.time -= maxAdvanceTime;
-                            ah.timeTillAssault -= maxAdvanceTime;
-                            AssaultController.timeChangedByRelic = true;
-                        }
-                    }
-                }
-                else
-                {
-                    foreach (var ah in AssaultController.assaultHives)
-                    {
-                        if (ah.state == EAssaultHiveState.Assemble && ah.timeDelayedByRelic < AssaultHive.timeDelayedMax)
-                        {
-                            ah.time += 3600;
-                            ah.timeTillAssault += 3600;
-                            ah.timeDelayedByRelic += 3600;
-                            AssaultController.timeChangedByRelic = true;
-                        }
-                    }
-                }
+                if (MP.IsClient) MP.Request("echo", w => { w.Write(Configs.totalWave); w.Write(DspBattlePlugin.isControlDown); });
+                else ChangeAssaultTime(DspBattlePlugin.isControlDown);
             }
 
             if (relic == 400 && Relic.alreadyRecalcDysonStarLumin)
@@ -1463,6 +1467,38 @@ namespace DSP_Battle
                 }
             }
             //Utils.Log($"onlick relic {relic}");
+        }
+
+        internal static void ChangeAssaultTime(bool advance)
+        {
+            if (advance)
+            {
+                foreach (var ah in AssaultController.assaultHives)
+                {
+                    if(ah.state == EAssaultHiveState.Assemble && ah.time > 3600 || Configs.developerMode)
+                    {
+                        int maxAdvanceTime = Math.Min(3600, ah.time - 3600);
+                        if (Configs.developerMode)
+                            maxAdvanceTime = Math.Min(3600, ah.time);
+                        ah.time -= maxAdvanceTime;
+                        ah.timeTillAssault -= maxAdvanceTime;
+                        AssaultController.timeChangedByRelic = true;
+                    }
+                }
+            }
+            else
+            {
+                foreach (var ah in AssaultController.assaultHives)
+                {
+                    if (ah.state == EAssaultHiveState.Assemble && ah.timeDelayedByRelic < AssaultHive.timeDelayedMax)
+                    {
+                        ah.time += 3600;
+                        ah.timeTillAssault += 3600;
+                        ah.timeDelayedByRelic += 3600;
+                        AssaultController.timeChangedByRelic = true;
+                    }
+                }
+            }
         }
     }
 }

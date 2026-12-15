@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
-using HarmonyLib;
-using System.Security.Cryptography;
 
 namespace DSP_Battle
 {
@@ -48,8 +46,8 @@ namespace DSP_Battle
         public static Color ButtonDisabledColorPressed = new Color(0.5f, 0.5f, 0.5f, 0.45f);
 
         private static Sprite alienmatrix = Resources.Load<Sprite>("Assets/DSPBattle/alienmatrix");
-        private static Sprite alienmatrixGray = Resources.Load<Sprite>("Assets/DSPBattle/alienmatrixGray");
-        private static Sprite alienmatrixCircle = Resources.Load<Sprite>("Assets/DSPBattle/alienmatrixCircle");
+        private static Sprite alienmatrixGray = Resources.Load<Sprite>("Assets/DSPBattle/alienmatrixgray");
+        private static Sprite alienmatrixCircle = Resources.Load<Sprite>("Assets/DSPBattle/alienmatrixcircle");
 
         public static void InitAll()
         {
@@ -126,13 +124,11 @@ namespace DSP_Battle
             eventDescTextObj.GetComponent<RectTransform>().sizeDelta = new Vector2(900, 24);
 
             // 概率文本
-            GameObject materialObj = GameObject.Find("UI Root/Overlay Canvas/In Game/Windows/Dyson Sphere Editor/screen/star-cannon-state-text");
             GameObject probabilityObjCursed = GameObject.Instantiate(eventDescTextObj, eventWindowContentObj.transform);
             probabilityObjCursed.name = "prob";
             probabilityObjCursed.transform.localPosition = new Vector3(100, 265, 0);
             probabilityObjCursed.GetComponent<RectTransform>().sizeDelta = new Vector2(100, 24);
             probabilityTextCursed = probabilityObjCursed.GetComponent<Text>();
-            probabilityTextCursed.material = materialObj.GetComponent<Text>().material;
             probabilityTextCursed.alignment = TextAnchor.MiddleLeft;
             probabilityTextCursed.fontSize = 16;
             probabilityTextCursed.text = "";
@@ -143,7 +139,6 @@ namespace DSP_Battle
             probabilityObjLegend.transform.localPosition = new Vector3(180, 265, 0);
             probabilityObjLegend.GetComponent<RectTransform>().sizeDelta = new Vector2(100, 24);
             probabilityTextLegend = probabilityObjLegend.GetComponent<Text>();
-            probabilityTextLegend.material = materialObj.GetComponent<Text>().material;
             probabilityTextLegend.alignment = TextAnchor.MiddleLeft;
             probabilityTextLegend.fontSize = 16;
             probabilityTextLegend.text = "";
@@ -154,7 +149,6 @@ namespace DSP_Battle
             probabilityObjEpic.transform.localPosition = new Vector3(260, 265, 0);
             probabilityObjEpic.GetComponent<RectTransform>().sizeDelta = new Vector2(100, 24);
             probabilityTextEpic = probabilityObjEpic.GetComponent<Text>();
-            probabilityTextEpic.material = materialObj.GetComponent<Text>().material;
             probabilityTextEpic.alignment = TextAnchor.MiddleLeft;
             probabilityTextEpic.fontSize = 16;
             probabilityTextEpic.text = "";
@@ -165,7 +159,6 @@ namespace DSP_Battle
             probabilityObjRare.transform.localPosition = new Vector3(340, 265, 0);
             probabilityObjRare.GetComponent<RectTransform>().sizeDelta = new Vector2(100, 24);
             probabilityTextRare = probabilityObjRare.GetComponent<Text>();
-            probabilityTextRare.material = materialObj.GetComponent<Text>().material;
             probabilityTextRare.alignment = TextAnchor.MiddleLeft;
             probabilityTextRare.fontSize = 16;
             probabilityTextRare.text = "";
@@ -176,7 +169,6 @@ namespace DSP_Battle
             probabilityObjCommon.transform.localPosition = new Vector3(420, 265, 0);
             probabilityObjCommon.GetComponent<RectTransform>().sizeDelta = new Vector2(100, 24);
             probabilityTextCommon = probabilityObjCommon.GetComponent<Text>();
-            probabilityTextCommon.material = materialObj.GetComponent<Text>().material;
             probabilityTextCommon.alignment = TextAnchor.MiddleLeft;
             probabilityTextCommon.fontSize = 16;
             probabilityTextCommon.text = "";
@@ -187,7 +179,6 @@ namespace DSP_Battle
             probabilityObjReroll.transform.localPosition = new Vector3(500, 265, 0);
             probabilityObjReroll.GetComponent<RectTransform>().sizeDelta = new Vector2(100, 24);
             probabilityTextReroll = probabilityObjReroll.GetComponent<Text>();
-            probabilityTextReroll.material = materialObj.GetComponent<Text>().material;
             probabilityTextReroll.alignment = TextAnchor.MiddleLeft;
             probabilityTextReroll.fontSize = 16;
             probabilityTextReroll.text = "";
@@ -459,6 +450,7 @@ namespace DSP_Battle
                             {
                                 int requestIndex = proto.decisionRequestNeed[i][j];
                                 int code = recorder.requestId[requestIndex];
+                                int kind = EventRecorder.RequestKind(code, out int requestedId);
                                 if (code == 0) continue;
                                 bool finished = recorder.requestMeet[requestIndex] >= recorder.requestCount[requestIndex];
                                 if (!finished)
@@ -473,14 +465,14 @@ namespace DSP_Battle
                                     tipTextNeed += "\n    " + "消灭太空黑雾".Translate() + $"  {recorder.requestMeet[requestIndex]}/{recorder.requestCount[requestIndex]}";
                                 else if (code == 9999)
                                     tipTextNeed += "\n    " + "消灭任意黑雾".Translate() + $"  {recorder.requestMeet[requestIndex]}/{recorder.requestCount[requestIndex]}";
-                                else if (code >= 10000 && code < 20000)
-                                    tipTextNeed += "\n    " + "提供物品".Translate() + $"{LDB.ItemName(recorder.requestId[requestIndex] - 10000)}  {recorder.requestMeet[requestIndex]}/{recorder.requestCount[requestIndex]}";
-                                else if (code >= 20000 && code < 30000)
-                                    tipTextNeed += "\n    " + "物品产量".Translate() + $"{LDB.ItemName(recorder.requestId[requestIndex] - 10000)}  {recorder.requestMeet[requestIndex]}/{recorder.requestCount[requestIndex]} /min";
+                                else if (kind == 1)
+                                    tipTextNeed += "\n    " + "提供物品".Translate() + $"{LDB.ItemName(requestedId)}  {recorder.requestMeet[requestIndex]}/{recorder.requestCount[requestIndex]}";
+                                else if (kind == 2)
+                                    tipTextNeed += "\n    " + "物品产量".Translate() + $"{LDB.ItemName(requestedId)}  {recorder.requestMeet[requestIndex]}/{recorder.requestCount[requestIndex]} /min";
                                 else if (code == 30000)
                                     tipTextNeed += "\n    " + "解锁任意科技".Translate() + $"  {recorder.requestMeet[requestIndex]}/{recorder.requestCount[requestIndex]}";
-                                else if (code > 30000 && code < 40000)
-                                    tipTextNeed += "\n    " + "解锁gm".Translate() + LDB.techs.Select(code - 30000).name + "至等级".Translate() + $"  {recorder.requestMeet[requestIndex]}/{recorder.requestCount[requestIndex]}";
+                                else if (kind == 3)
+                                    tipTextNeed += "\n    " + "解锁gm".Translate() + LDB.techs.Select(requestedId).name + "至等级".Translate() + $"  {recorder.requestMeet[requestIndex]}/{recorder.requestCount[requestIndex]}";
                                 else if (code >= 40000 && code < 50000)
                                 {
                                     int starId = code - 40000 + 1;
@@ -649,9 +641,8 @@ namespace DSP_Battle
                             decisionUIButtons[i].tips.tipTitle = tipTitle;
                             string mid = tipTextNeed.Length > 0 && tipTextResult.Length > 0 ? "\n\n" : "";
                             decisionUIButtons[i].tips.tipText = tipTextNeed + mid + tipTextResult;
-                            if (decisionUIButtons[i].tip != null)
+                            if (Utils.Tip(decisionUIButtons[i]) is UIButtonTip tip)
                             {
-                                UIButtonTip tip = decisionUIButtons[i].tip as UIButtonTip;
                                 if (tip?.titleComp != null && tip?.subTextComp != null)
                                 {
                                     tip.titleComp.text = tipTitle;
@@ -668,9 +659,8 @@ namespace DSP_Battle
                         {
                             decisionUIButtons[i].tips.tipTitle = "";
                             decisionUIButtons[i].tips.tipText = "";
-                            if (decisionUIButtons[i].tip != null)
+                            if (Utils.Tip(decisionUIButtons[i]) is UIButtonTip tip)
                             {
-                                UIButtonTip tip = decisionUIButtons[i].tip as UIButtonTip;
                                 if (tip?.gameObject != null)
                                 {
                                     tip.gameObject.SetActive(false);
@@ -688,7 +678,7 @@ namespace DSP_Battle
                                 decisionUIButtons[i].transitions[j].pressedColor = ButtonDisabledColorPressed;
                                 if (forceSetButtonColor || oldR != decisionUIButtons[i].transitions[j].normalColor.r)
                                 {
-                                    if (decisionUIButtons[i].isPointerEnter)
+                                    if (decisionUIButtons[i]._isPointerEnter)
                                         decisionButtonObjs[i].GetComponent<Image>().color = decisionUIButtons[i].transitions[0].mouseoverColor;
                                     else
                                         decisionButtonObjs[i].GetComponent<Image>().color = decisionUIButtons[i].transitions[0].normalColor;
@@ -706,7 +696,7 @@ namespace DSP_Battle
                                 decisionUIButtons[i].transitions[j].pressedColor = ButtonWarnColorPressed;
                                 if (forceSetButtonColor || oldR != decisionUIButtons[i].transitions[j].normalColor.r)
                                 {
-                                    if (decisionUIButtons[i].isPointerEnter)
+                                    if (decisionUIButtons[i]._isPointerEnter)
                                         decisionButtonObjs[i].GetComponent<Image>().color = decisionUIButtons[i].transitions[0].mouseoverColor;
                                     else
                                         decisionButtonObjs[i].GetComponent<Image>().color = decisionUIButtons[i].transitions[0].normalColor;
@@ -724,7 +714,7 @@ namespace DSP_Battle
                                 decisionUIButtons[i].transitions[j].pressedColor = ButtonEnabledColorPressed;
                                 if (forceSetButtonColor || oldR != decisionUIButtons[i].transitions[j].normalColor.r)
                                 {
-                                    if (decisionUIButtons[i].isPointerEnter)
+                                    if (decisionUIButtons[i]._isPointerEnter)
                                         decisionButtonObjs[i].GetComponent<Image>().color = decisionUIButtons[i].transitions[0].mouseoverColor;
                                     else
                                         decisionButtonObjs[i].GetComponent<Image>().color = decisionUIButtons[i].transitions[0].normalColor;
@@ -752,7 +742,7 @@ namespace DSP_Battle
                     EventProto proto = EventSystem.protos[recorder.protoId];
                     if (i >= proto.decisionLen)
                         break;
-                    if (decisionUIButtons[i] != null && decisionUIButtons[i].isPointerEnter)
+                    if (decisionUIButtons[i] != null && decisionUIButtons[i]._isPointerEnter)
                     {
                         int resultLen = proto.decisionResultId[i].Length;
                         for (int j = 0; j < resultLen; j++)
@@ -788,7 +778,6 @@ namespace DSP_Battle
                 }
                 else
                 {
-                    double rand = Utils.RandDouble();
                     double[] probWeight = Relic.HaveRelic(0, 9) ? Relic.relicTypeProbabilityBuffed : Relic.relicTypeProbability;
                     // relic0-9 五叶草 可以让更高稀有度的遗物刷新概率提高
                     double[] realWeight = new double[] { 0, 0, 0, 0, 0 };

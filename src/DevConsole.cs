@@ -1,5 +1,4 @@
-﻿using CommonAPI.Systems;
-using MoreMegaStructure;
+﻿using DSPCore;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -111,6 +110,7 @@ namespace DSP_Battle
 
         public static void ExecuteCommand(string cmd)
         {
+            if (MP.IsClient) return;
             RegNewLine(cmd);
             Print("<color=#ffffff80>>>" + cmd + "</color>");
             string[] param = cmd.Split(' '); // 已确定cmd必定不为空
@@ -140,11 +140,19 @@ namespace DSP_Battle
                     case "setmega":
                         int idx = Convert.ToInt32(param[1]);
                         int type = Convert.ToInt32(param[2]);
-                        MoreMegaStructure.MoreMegaStructure.StarMegaStructureType[idx] = type;
-                        if (MoreMegaStructure.MoreMegaStructure.curStar != null)
-                            MoreMegaStructure.MoreMegaStructure.RefreshUILabels(MoreMegaStructure.MoreMegaStructure.curStar);
-                        if (type == 4)
-                            StarAssembly.ResetInGameDataByStarIndex(idx);
+                        var structure = MegaStructures.GetAll().FirstOrDefault(d => d.LegacyTypeId == type);
+                        if (structure == null)
+                        {
+                            Print($"Unknown megastructure type {type}.", 1, true);
+                            break;
+                        }
+                        var result = MegaStructures.Assign(idx, structure.Key, force: true);
+                        if (!result.Allowed)
+                        {
+                            Print(result.Reason, 1, true);
+                            break;
+                        }
+                        MegaStructures.RefreshEditor();
                         Print($"Set megastructure type in starIndex {idx} to type {type}.");
                         break;
                     case "setsf":
@@ -241,9 +249,8 @@ namespace DSP_Battle
                         Print($"Add {param[2]} {LDB.items.Select(Convert.ToInt32(param[1]))?.Name.Translate()} to mecha storage.");
                         break;
                     case "cool":
-                        if (MoreMegaStructure.StarCannon.time < 0)
-                            MoreMegaStructure.StarCannon.time = 0;
-                        Print($"Star cannon cool down.");
+                        DspBattlePlugin.Battle.AdjustCooldown(int.MaxValue);
+                        Print("Advanced the current star cannon cooldown or charge phase.");
                         break;
                     case "dev":
                         Configs.developerMode = true;
@@ -404,7 +411,7 @@ namespace DSP_Battle
                         Print($"god mode off");
                         break;
                     case "mpstat":
-                        Print($"MP.NebulaEnabled={MP.NebulaEnabled}, MP.clientBlocker={MP.clientBlocker}");
+                        Print($"MP.IsClient={MP.IsClient}");
                         break;
                     default:
                         Print($"未知的命令：{param[0]}，输入 \"help\" 查看所有命令说明。", 1, true);
@@ -583,8 +590,8 @@ namespace DSP_Battle
                 inputFieldObj.transform.Find("number-text").GetComponent<RectTransform>().sizeDelta = new Vector2(-10, 0);
                 //inputFieldObj.GetComponent<Image>().color = new Color(1f, 1f, 1f, 1f);
                 consoleInputField = inputFieldObj.GetComponent<InputField>();
-                consoleInputField.onValueChange.RemoveAllListeners();
-                consoleInputField.onValueChange.AddListener((x) => { DevConsole.OnInputFieldValueChange(x); });
+                consoleInputField.onValueChanged.RemoveAllListeners();
+                consoleInputField.onValueChanged.AddListener((x) => { DevConsole.OnInputFieldValueChange(x); });
 
                 GameObject oriCloseXMarkObj = GameObject.Find("UI Root/Overlay Canvas/In Game/Windows/Blueprint Browser/panel-bg/x");
                 GameObject XObj = GameObject.Instantiate(oriCloseXMarkObj, consoleObj.transform);
@@ -620,7 +627,7 @@ namespace DSP_Battle
                 outputFieldObj.transform.Find("number-text").GetComponent<Text>().color = new Color(0.1875f, 0.8125f, 1f, 0.5f);
                 outputFieldObj.transform.Find("number-text").GetComponent<RectTransform>().sizeDelta = new Vector2(-10, -10);
                 consoleOutputField = outputFieldObj.GetComponent<InputField>();
-                consoleOutputField.onValueChange.RemoveAllListeners();
+                consoleOutputField.onValueChanged.RemoveAllListeners();
                 consoleOutputField.interactable = false;
                 consoleOutputField.characterLimit = 5000;
 

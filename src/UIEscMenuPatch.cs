@@ -1,10 +1,4 @@
 ﻿using HarmonyLib;
-using MoreMegaStructure;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -62,7 +56,7 @@ namespace DSP_Battle
                 {
                     EnableVoidInvasionUIBtn.gameObject.SetActive(true);
                     EnableVoidInvasionText.text = "开启虚空入侵".Translate();
-                    EnableVoidInvasionUIBtn.button.interactable = true;
+                    EnableVoidInvasionUIBtn.button.interactable = !MP.IsClient;
                 }
             }
         }

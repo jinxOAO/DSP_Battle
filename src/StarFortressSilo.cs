@@ -1,4 +1,5 @@
 ﻿using System;
+using HarmonyLib;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -8,6 +9,9 @@ namespace DSP_Battle
 {
     public class StarFortressSilo
     {
+        private static readonly Action<DysonSphere, int> SetRocketCapacity = AccessTools.MethodDelegate<Action<DysonSphere, int>>(
+            AccessTools.Method(typeof(DysonSphere), "SetRocketCapacity"));
+
         // 以下需要存档
         public static List<ConcurrentDictionary<int, int>> starFortressRocketProtoIds; //记录用于构建恒星要塞的火箭的Id，starFortressRocketIds[starIndex][rocketId] = protoId，其中rocketId也是其pool中的index
 
@@ -153,48 +157,13 @@ namespace DSP_Battle
             return false;
         }
 
-        public static int nextBulletId(int starIndex, int id)
+        // 要塞停用期间需求表为空，返回 0 让 DSPCore 选择当前巨构的火箭。
+        internal static int SelectRocket(DysonSphere sphere, int entityId)
         {
-            if (starIndex >= MoreMegaStructure.MoreMegaStructure.StarMegaStructureType.Length) return 1503;
-            int bulletIdExpected = 1503;
-            int megaType = MoreMegaStructure.MoreMegaStructure.StarMegaStructureType[starIndex];
-            switch (megaType)
-            {
-                case 0:
-                    bulletIdExpected = 1503;
-                    break;
-                case 1:
-                    bulletIdExpected = 9488;
-                    break;
-                case 2:
-                    bulletIdExpected = 9489;
-                    break;
-                case 3:
-                    bulletIdExpected = 9490;
-                    break;
-                case 4:
-                    bulletIdExpected = 9491;
-                    break;
-                case 5:
-                    bulletIdExpected = 9492;
-                    break;
-                case 6:
-                    bulletIdExpected = 9510;
-                    break;
-                default:
-                    break;
-            }
-            switch (id)
-            {
-                case 8037:
-                    return 8038;
-                case 8038:
-                    return 8039;
-                case 8039:
-                    return bulletIdExpected;
-                default:
-                    return 8037;
-            }
+            if (!StarFortress.Enabled) return 0;
+            for (int id = 8037; id <= 8039; id++)
+                if (StarFortress.NeedRocket(sphere, id)) return id;
+            return 0;
         }
 
         private static DysonNode FindRandomNode(DysonSphere sphere, int randSeed)
@@ -250,7 +219,7 @@ namespace DSP_Battle
                         num2 = num;
                         if (num2 == _this.rocketCapacity)
                         {
-                            _this.SetRocketCapacity(_this.rocketCapacity * 2);
+                            SetRocketCapacity(_this, _this.rocketCapacity * 2);
                         }
                     }
                     _this.rocketPool[num2] = rocket;

@@ -32,6 +32,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void RankGameTick()
         {
+            if (MP.IsClient) return;
             //检查升级，因为AddExp有多线程调用，为了避免问题不在每次AddExp后检查升级，而是每帧检查
             if (exp >= Configs.expToNextRank[rank])
             {
@@ -50,6 +51,7 @@ namespace DSP_Battle
 
         public static void AddExp(int num)
         {
+            if (MP.IsClient) return;
             if (rank > 10) return;
             int realExp = num;
             if (Relic.HaveRelic(3, 17)) // relic 3-17
@@ -87,17 +89,14 @@ namespace DSP_Battle
                     Interlocked.Add(ref Relic.autoConstructMegaStructureCountDown, rank * 60);
             }
 
-            if (rank >= 10 && !GameMain.data.history.ItemUnlocked(9513))
+            if (rank >= 10 && !GameMain.data.history.ItemUnlocked(BattleProtos.MedalId))
             {
-                GameMain.mainPlayer.TryAddItemToPackage(9513, 1, 0, true);
-                GameMain.data.history.UnlockSpecialItem(9513);
-                Utils.UIItemUp(9513, 1, 200);
+                GameMain.mainPlayer.TryAddItemToPackage(BattleProtos.MedalId, 1, 0, true);
+                GameMain.data.history.UnlockSpecialItem(BattleProtos.MedalId);
+                Utils.UIItemUp(BattleProtos.MedalId, 1, 200);
             }
-            if (rank == 3)
-            {
-                GameMain.data.mainPlayer.mecha.walkSpeed += 4;
-            }
-            else if (rank == 4)
+            Bonuses.Apply();
+            if (rank == 4)
             {
                 //GameMain.history.miningCostRate *= 0.8f;
                 SkillPoints.RefreshMiningConsumption();
@@ -106,10 +105,6 @@ namespace DSP_Battle
                     if (EventSystem.neverStartTheFirstEvent > 0)
                         EventSystem.InitNewEvent();
                 }
-            }
-            else if (rank == 5)
-            {
-                GameMain.history.magneticDamageScale += 0.2f;
             }
             else if (rank == 7)
             {
@@ -130,43 +125,21 @@ namespace DSP_Battle
                     EventSystem.InitNewEvent();
                 }
             }
-            MP.Sync(EDataType.CallRankFull);
             UIRank.ForceRefreshAll();
         }
 
         public static void DownGrade(bool clearExp = true)
         {
+            if (MP.IsClient) return;
             if (clearExp)
                 Interlocked.Exchange(ref exp, 0);
             if (rank > 0)
             {
-                if (rank == 3)
-                {
-                    GameMain.data.mainPlayer.mecha.walkSpeed -= 4;
-                }
-                else if (rank == 4)
-                {
-                    //GameMain.history.miningCostRate /= 0.8f;
-                }
-                else if (rank == 5)
-                {
-                    GameMain.history.magneticDamageScale -= 0.2f;
-                }
-                else if (rank == 7)
-                {
-                    //GameMain.history.miningCostRate /= 0.6f;
-                    //GameMain.history.miningCostRate *= 0.8f;
-                }
-                else if (rank == 10)
-                {
-                    //GameMain.history.miningCostRate /= 0.2f;
-                    //GameMain.history.miningCostRate *= 0.6f;
-                }
                 rank -= 1;
+                Bonuses.Apply();
                 SkillPoints.RefreshMiningConsumption();
                 UIRank.ForceRefreshAll();
             }
-            MP.Sync(EDataType.CallRankFull);
         }
 
         // 下面为提供算力科技不断提供经验值的patch
@@ -180,7 +153,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(GameHistoryData), "DequeueTech")]
         public static bool CatchExpTechWhenDequeue(ref GameHistoryData __instance)
         {
-            if (__instance.currentTech == 1998)
+            if (!MP.IsClient && __instance.currentTech == BattleProtos.ExpTechId)
             {
                 nextEnqueueExpTech = true;
             }
@@ -190,16 +163,16 @@ namespace DSP_Battle
         // 检查科技哈希点数的获取以及进行经验获取，检测到科技解锁时，重置
         public static void CheckExpTechUploadHash()
         {
-            if (GameMain.data.history.techStates.ContainsKey(1998))
+            if (GameMain.data.history.techStates.ContainsKey(BattleProtos.ExpTechId))
             {
                 TechState techState = default(TechState);
-                techState = GameMain.data.history.techStates[1998];
+                techState = GameMain.data.history.techStates[BattleProtos.ExpTechId];
                 long nowHash = techState.hashUploaded;
                 if (lastHash > -hash2ExpDivisor - 1) // 说明不是刚载入游戏的状态，这样做每次载入游戏会丢失一帧的经验值，为了避免存档lastHash，无所谓
                 {
                     if (nowHash < lastHash)
                     {
-                        lastHash = -(LDB.techs.Select(1998).GetHashNeeded(0) - lastHash);
+                        lastHash = -(LDB.techs.Select(BattleProtos.ExpTechId).GetHashNeeded(0) - lastHash);
                     }
                     long hashChanged = nowHash - lastHash;
                     if (hashChanged > hash2ExpDivisor)
@@ -216,13 +189,13 @@ namespace DSP_Battle
                     techState.unlocked = false;
                     techState.curLevel = 0;
                     techState.hashUploaded = 0L;
-                    TechProto tp = LDB.techs.Select(1998);
+                    TechProto tp = LDB.techs.Select(BattleProtos.ExpTechId);
                     techState.hashNeeded = tp.GetHashNeeded(0);
-                    GameMain.data.history.techStates[1998] = techState;
+                    GameMain.data.history.techStates[BattleProtos.ExpTechId] = techState;
                 }
                 if (nextEnqueueExpTech)
                 {
-                    GameMain.data.history.EnqueueTech(1998);
+                    GameMain.data.history.EnqueueTech(BattleProtos.ExpTechId);
                     nextEnqueueExpTech = false;
                 }
             }
@@ -267,11 +240,11 @@ namespace DSP_Battle
             }
             try
             {
-                if (rank >= 10 && !GameMain.data.history.ItemUnlocked(9513))
+                if (rank >= 10 && !GameMain.data.history.ItemUnlocked(BattleProtos.MedalId))
                 {
-                    GameMain.mainPlayer.TryAddItemToPackage(9513, 1, 0, true);
-                    GameMain.data.history.UnlockSpecialItem(9513);
-                    Utils.UIItemUp(9513, 1, 200);
+                    GameMain.mainPlayer.TryAddItemToPackage(BattleProtos.MedalId, 1, 0, true);
+                    GameMain.data.history.UnlockSpecialItem(BattleProtos.MedalId);
+                    Utils.UIItemUp(BattleProtos.MedalId, 1, 200);
                 }
             }
             catch (Exception) { }

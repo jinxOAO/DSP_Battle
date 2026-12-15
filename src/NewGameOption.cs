@@ -1,7 +1,5 @@
-﻿using BepInEx;
-using DSP_Battle.src.Compat;
+﻿using DSP_Battle.src.Compat;
 using HarmonyLib;
-using rail;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
@@ -100,7 +98,7 @@ namespace DSP_Battle
                 fastStartObj.GetComponentInChildren<Toggle>().onValueChanged.AddListener(new UnityEngine.Events.UnityAction<bool>((isOn) => { OnFastStartToggle(isOn); }));
                 fastStartObj.GetComponentInChildren<Toggle>().isOn = DspBattlePlugin.fastStart.Value;
 
-                if (MoreMegaStructure.MoreMegaStructure.GenesisCompatibility)
+                if (CompatManager.GB)
                 {
                     fastStartObj.SetActive(false);
                     fastStart = false;
@@ -153,7 +151,7 @@ namespace DSP_Battle
                     GameObject toggleIconObj = VICheckBoxObj.transform.Find("df-icon").gameObject;
                     toggleIconObj.name = "vi-icon";
                     voidInvasionLogo = toggleIconObj.GetComponent<Image>();
-                    voidInvasionLogo.sprite = Resources.Load<Sprite>("Assets/DSPBattle/techMD");
+                    voidInvasionLogo.sprite = Resources.Load<Sprite>("Assets/DSPBattle/techmd");
 
                     voidInvasionTitleText = voidInvasionToggleObj.GetComponent<Text>();
                     voidInvasionTitleText.text = "虚空入侵".Translate();
@@ -185,13 +183,13 @@ namespace DSP_Battle
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIGalaxySelect), "_OnUpdate")]
-        public static void UIGalaxySelect_OnUpdate(ref UIGalaxySelect __instance)
+        public static void UIGalaxySelect_OnUpdate(ref UIGalaxySelect __instance, GameDesc ___gameDesc)
         {
             if (fastStartObj != null)
                 fastStartObj.GetComponent<Text>().text = "快速开局".Translate();
             if (Configs.enableVoidInvasionUpdate)
             {
-                if (__instance.gameDesc.isCombatMode)
+                if (___gameDesc.isCombatMode)
                 {
                     oriPropertyMultiplierObj.transform.localPosition = new Vector3(propertyObjX, propertyObjY1, 0);
                     oriSeedKeyObj.transform.localPosition = new Vector3(seedKeyObjX, seedKeyObjY1, 0);
@@ -226,18 +224,6 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(UIRoot), "OnGameBegin")]
         public static void UIRoot_OnGameBegin()
         {
-            if (false)
-            {
-                if (!DSPGame.IsMenuDemo && fastStart)
-                {
-                    DspBattlePlugin.logger.LogInfo("=======================================> FAST START");
-                    Init();
-                }
-                if (voidInvasionEnabledCache == 1)
-                    AssaultController.voidInvasionEnabled = true;
-                else if (voidInvasionEnabledCache == -1)
-                    AssaultController.voidInvasionEnabled = false;
-            }
             UIEscMenuPatch.Init();
         }
 
@@ -245,6 +231,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(GameLogic), "LogicFrame")]
         public static void LogicFramePostfix(ref GameLogic __instance)
         {
+            if (MP.IsClient) return;
             if(GameMain.instance.timei == 2)
             {
                 if (DspBattlePlugin.fastStart.Value && !CompatManager.GB)
@@ -257,6 +244,8 @@ namespace DSP_Battle
 
         private static void Init()
         {
+            if (MP.IsClient) return;
+
             foreach (TechProto proto in LDB.techs.dataArray)
             {
                 if (proto.ID == 1901 || proto.ID == 1312) continue;

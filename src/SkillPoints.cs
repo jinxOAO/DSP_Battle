@@ -68,6 +68,7 @@ namespace DSP_Battle
 
         public static void InitAfterLoad()
         {
+            if (MP.IsClient && !MP.Ready) return;
             // SkillPoints.totalPoints = Math.Max(SkillPoints.totalPoints, SkillPoints.spMinByRank[Rank.rank]);
             RefreshCargoAccIncTable();
             RefreshInGameData();
@@ -80,128 +81,49 @@ namespace DSP_Battle
 
         public static void ConfirmAll()
         {
+            int[] left = UISkillPointsWindow.tempLevelAddedL;
+            int[] right = UISkillPointsWindow.tempLevelAddedR;
+            if (MP.IsClient) Transactions.Allocate(left, right);
+            else if (Allocate(left, right)) UISkillPointsWindow.ClearTempLevelAdded();
+        }
+
+        internal static bool Allocate(int[] left, int[] right)
+        {
+            int cost = 0;
             for (int i = 0; i < skillCountL; i++)
             {
-                int allocatePoints = UISkillPointsWindow.tempLevelAddedL[i];
-                if (allocatePoints > 0)
-                {
-                    skillLevelL[i] += allocatePoints;
-                    switch (i)
-                    {
-                        case 0:
-                            GameMain.data.mainPlayer.mecha.walkSpeed += skillValuesL[i] * allocatePoints;
-                            break;
-                        case 1:
-                            GameMain.data.mainPlayer.mecha.replicateSpeed += skillValuesL[i] / 100.0f * allocatePoints;
-                            break;
-                        case 2:
-                            GameMain.data.mainPlayer.mecha.constructionModule.droneCount += (int)skillValuesL[i] * allocatePoints;
-                            GameMain.data.mainPlayer.mecha.constructionModule.droneAliveCount += (int)skillValuesL[i] * allocatePoints;
-                            GameMain.data.mainPlayer.mecha.constructionModule.droneIdleCount += (int)skillValuesL[i] * allocatePoints;
-                            break;
-                        case 3:
-                            GameMain.data.history.constructionDroneSpeed += skillValuesL[i] * allocatePoints;
-                            break;
-                        case 4:
-                            RefreshMiningConsumption();
-                            break;
-                        case 5:
-                            GameMain.data.history.miningSpeedScale += skillValuesL[i] / 100.0f * allocatePoints;
-                            break;
-                        case 6:
-                        case 7:
-                        case 8:
-                            RefreshCargoAccIncTable();
-                            break;
-                        case 9:
-                        case 10:
-                            RefreshInGameData();
-                            break;
-                        default:
-                            break;
-                    }
-                }
+                if (left[i] < 0 || left[i] > skillMaxLevelL[i] - skillLevelL[i]) return false;
+                cost += left[i];
             }
             for (int i = 0; i < skillCountR; i++)
             {
-                int allocatePoints = UISkillPointsWindow.tempLevelAddedR[i];
-                if (allocatePoints > 0)
-                {
-                    skillLevelR[i] += allocatePoints;
-                    switch (i)
-                    {
-                        case 0:
-                        case 1:
-                        case 2:
-                        case 3:
-                        case 5:
-                        case 6:
-                        case 7:
-                            RefreshInGameData();
-                            break;
-                        case 4:
-                            GameMain.data.mainPlayer.mecha.energyShieldEnergyRate = (long)(500 / (1.0f + skillValuesR[i] / 100.0f * skillLevelR[i]));
-                            break;
-                        default:
-                            break;
-                    }
-                }
+                if (right[i] < 0 || right[i] > skillMaxLevelR[i] - skillLevelR[i]) return false;
+                cost += right[i];
             }
-            UISkillPointsWindow.ClearTempLevelAdded();
+            if (cost == 0 || cost > UnusedPoints()) return false;
+            for (int i = 0; i < skillCountL; i++) skillLevelL[i] += left[i];
+            for (int i = 0; i < skillCountR; i++) skillLevelR[i] += right[i];
+            RefreshAllocation();
+            return true;
         }
+
         public static void ResetAll()
         {
-            for (int i = 0; i < skillLevelL.Length; i++)
-            {
-                int allocatedPoints = skillLevelL[i];
-                skillLevelL[i] = 0;
-                if (allocatedPoints > 0)
-                {
-                    switch (i)
-                    {
-                        case 0:
-                            GameMain.data.mainPlayer.mecha.walkSpeed -= skillValuesL[i] * allocatedPoints;
-                            break;
-                        case 1:
-                            GameMain.data.mainPlayer.mecha.replicateSpeed -= skillValuesL[i] / 100.0f * allocatedPoints;
-                            break;
-                        case 2:
-                            GameMain.data.mainPlayer.mecha.constructionModule.droneCount -= (int)skillValuesL[i] * allocatedPoints;
-                            GameMain.data.mainPlayer.mecha.constructionModule.droneAliveCount -= (int)skillValuesL[i] * allocatedPoints;
-                            GameMain.data.mainPlayer.mecha.constructionModule.droneIdleCount -= (int)skillValuesL[i] * allocatedPoints;
-                            break;
-                        case 3:
-                            GameMain.data.history.constructionDroneSpeed -= skillValuesL[i] * allocatedPoints;
-                            break;
-                        case 4:
-                            RefreshMiningConsumption();
-                            break;
-                        case 5:
-                            GameMain.data.history.miningSpeedScale -= skillValuesL[i] / 100.0f * allocatedPoints;
-                            break;
-                        case 6:
-                        case 7:
-                        case 8:
-                            RefreshCargoAccIncTable();
-                            break;
-                        case 9:
-                            relic0WeightBuff = 0;
-                            break;
-                        case 10:
-                            relic1WeightBuff = 0;
-                            break;
-                        default:
-                            break;
-                    }
-                }
-            }
-            for (int i = 0; i < skillLevelR.Length; i++)
-            {
-                skillLevelR[i] = 0;
-            }
-            GameMain.data.mainPlayer.mecha.energyShieldEnergyRate = 500;
-            RefreshInGameData();
+            if (MP.IsClient) return;
+            Array.Clear(skillLevelL, 0, skillLevelL.Length);
+            Array.Clear(skillLevelR, 0, skillLevelR.Length);
+            RefreshAllocation();
         }
+
+        private static void RefreshAllocation()
+        {
+            Bonuses.Apply();
+            RefreshMiningConsumption();
+            InitAfterLoad();
+            ProgressSync.SkillRevision++;
+            MP.Publish();
+        }
+
         public static void RefreshMiningConsumption()
         {
             float byResearh = 1.0f;
@@ -328,6 +250,7 @@ namespace DSP_Battle
         public static void IntoOtherSave()
         {
             InitBeforeLoad();
+            RefreshCargoAccIncTable();
         }
     }
 }

@@ -1,189 +1,144 @@
-﻿using CommonAPI.Systems;
-using CommonAPI.Systems.ModLocalization;
+﻿using DSPCore;
+using DSP_Battle.src.Compat;
 using HarmonyLib;
+using MoreMegaStructure;
 using System;
 using System.Collections.Generic;
-using System.Text;
 using UnityEngine;
-using xiaoye97;
 
 namespace DSP_Battle
 {
-    class BattleProtos
+    static class BattleProtos
     {
-        public static int pageBias = 0;
-
-        public static int UpgradeTechBegin = 6601;
+        internal const string Assets = "Assets/DSPBattle/";
+        private const string MegaGuid = "Gnimaerd.DSP.plugin.MoreMegaStructure";
+        private const string MegaPrefix = MegaGuid + ":";
         public const int UnlockFunctionBegin = 771;
+        internal static readonly int[] UpgradeTechIds = new int[8];
+        internal static int MedalId, DamagePopupId, BosonTechId, ExpTechId, GuideTechId;
+        internal static int DropletId, IntegratedComponentId, ScienceRocketRecipeId;
+        private static int cannonTechId;
+        private static readonly HashSet<int> rockets = new HashSet<int>();
 
-        static void RegisterString(string key, string enTrans, string cnTrans)
+        internal static void Register(ModContext mod)
         {
-            LocalizationModule.RegisterTranslation(key, enTrans, cnTrans, enTrans);
+            AddTranslate(mod);
+            InitEventProtos(mod);
+            mod.Data(AddProtos, after: new[] { MegaGuid });
+            mod.DataUpdates(AddRecipes, after: new[] { MegaGuid });
+            mod.DataFinalFixes(data =>
+            {
+                data.FindItem(DropletId).DescFields = new[] { 81, 82, 80, 59, 11, 1 };
+                CompatManager.ResolveProtos(data);
+                TCFVPerformanceMonitor.Register();
+            }, after: new[] { MegaGuid, CompatManager.GB_GUID });
         }
 
-        public static void AddProtos()
+        private static void AddProtos(ProtoPhaseContext data)
         {
-            //AddTutorialProtos();
-            AddNormalProtos();
-            AddEnemyProtoAndModels();
-            AddSingalProtos();
-        }
-
-        public static void AddNormalProtos()
-        {
-            int recipeIdBias = MoreMegaStructure.MoreMegaStructure.GenesisCompatibility ? -200 : 0;
-            int techPosXBias = MoreMegaStructure.MoreMegaStructure.GenesisCompatibility ? -8 : 0;
-            int techPosYBiasPage2 = 0;
-            TechProto techDrop = ProtoRegistry.RegisterTech(1999, "玻色子操控", "玻色子操控描述", "玻色子操控结论", "Assets/DSPBattle/bosontech", new int[] { }, new int[] { 5201 },
-                new int[] { 400 }, 72000, new int[] { 573 + recipeIdBias, 567 + recipeIdBias, 568 + recipeIdBias, 569 + recipeIdBias, 566 + recipeIdBias }, new Vector2(65 + techPosXBias, -7));
-            techDrop.PreTechsImplicit = new int[] { 1823 };
-            techDrop.IsHiddenTech = true;
-            techDrop.PreItem = new int[] { 5201 };
-
-            TechProto techExp = ProtoRegistry.RegisterTech(1998, "提供算力名称", "提供算力描述", "提供算力结论", "Assets/DSPBattle/rank10", new int[] { }, new int[] { 6006 },
-                new int[] { 2 }, 299792458000, new int[] { }, new Vector2(65 + techPosXBias, -11)); // 299792458000
-            techExp.PreTechsImplicit = new int[] { };
-            techExp.IsHiddenTech = true;
-            techExp.PreItem = new int[] { 9513 };
-
-
-            TechProto techGuideBombing = ProtoRegistry.RegisterTech(1997, "微型恒星能量引导", "微型恒星能量引导描述", "微型恒星能量引导结论", "icons/achievement/115", new int[] {1918 }, new int[] { 5201 }, new int[] { 400 }, 36000, new int[] { }, new Vector2(69 + techPosXBias, -3)); 
-            //techGuideBombing.PreTechsImplicit = new int[] { 1918 };
-            techGuideBombing.IsHiddenTech = true;
-            techGuideBombing.PreItem = new int[] { 5201 };
-
-
-            ItemProto medal = ProtoRegistry.RegisterItem(9513, "星河卫士奖章", "星河卫士奖章描述", "Assets/DSPBattle/rank10", 9998, 1, EItemType.Decoration,
-                                       ProtoRegistry.GetDefaultIconDesc(Color.white, new Color(0.7f, 0.4f, 0.1f)));
+            var medal = data.CreateItem("guardian_medal", preferredId: 9513).StackSize(1).Type(EItemType.Decoration)
+                .Icon(Assets + "rank10").CargoColors(Color.white, new Color(0.7f, 0.4f, 0.1f)).Proto;
+            medal.Name = "星河卫士奖章";
+            medal.Description = "星河卫士奖章描述";
+            medal.IconTag = "tcmedal";
+            medal.GridIndex = 9998;
             medal.UnlockKey = -2;
-            ProtoRegistry.RegisterRecipe(382, ERecipeType.Smelt, 60, new int[] { 1104 }, new int[] { 2 }, new int[] { 9513 }, new int[] { 1 }, "星河卫视奖章描述", 0, 9998, "Assets/DSPBattle/rank10");
+            MedalId = medal.ID;
+            data.RegisterLegacyId(ProtoKind.Item, "guardian_medal", 9513, "moddsv");
 
+            var popup = data.CreateItem("droplet_damage", preferredId: 9514).StackSize(100).Type(EItemType.Material)
+                .Icon(Assets + "r0-10").CargoColors(Color.gray, Color.gray).Proto;
+            popup.Name = "水滴伤害增加";
+            popup.IconTag = "tcdamage";
+            popup.GridIndex = 9999;
+            DamagePopupId = popup.ID;
+            data.RegisterLegacyId(ProtoKind.Item, "droplet_damage", 9514, "moddsv");
 
-            TechProto techMoreRelic1 = ProtoRegistry.RegisterTech(UpgradeTechBegin, "元驱动挂载点位扩展1", "元驱动挂载点位扩展描述", "元驱动挂载点位扩展结论", "Assets/DSPBattle/techr1", new int[] {}, new int[] { 5201 }, new int[] { 900 }, 72000, new int[] { }, new Vector2(9, -107));
-            techMoreRelic1.UnlockFunctions = new int[] { UnlockFunctionBegin };
-            techMoreRelic1.UnlockValues = new double[] { 1 };
-            techMoreRelic1.Level = 1; 
-            techMoreRelic1.MaxLevel = 1;
-            techMoreRelic1.LevelCoef1 = 0;
-            techMoreRelic1.LevelCoef2 = 0;
-            techMoreRelic1.PreTechsImplicit = new int[] { 1303 };
-            techMoreRelic1.IsHiddenTech = true;
-            techMoreRelic1.PreItem = new int[] { 5201, 9513 };
-
-            TechProto techMoreRelic2 = ProtoRegistry.RegisterTech(UpgradeTechBegin + 1, "元驱动挂载点位扩展2", "元驱动挂载点位扩展描述", "元驱动挂载点位扩展结论", "Assets/DSPBattle/techr2", new int[] { UpgradeTechBegin }, new int[] { 5201 }, new int[] { 1800 }, 144000, new int[] { }, new Vector2(13, -107));
-            techMoreRelic2.UnlockFunctions = new int[] { UnlockFunctionBegin };
-            techMoreRelic2.UnlockValues = new double[] { 1 };
-            techMoreRelic2.Level = 2;
-            techMoreRelic2.MaxLevel = 2;
-            techMoreRelic2.LevelCoef1 = 0;
-            techMoreRelic2.LevelCoef2 = 0;
-            techMoreRelic2.PreTechsImplicit = new int[] { 1303 };
-            techMoreRelic2.IsHiddenTech = true;
-            techMoreRelic2.PreItem = new int[] { 5201, 9513 };
-
-            TechProto techMoreRelic3 = ProtoRegistry.RegisterTech(UpgradeTechBegin + 2, "元驱动挂载点位扩展3", "元驱动挂载点位扩展描述", "元驱动挂载点位扩展结论", "Assets/DSPBattle/techr3", new int[] { UpgradeTechBegin + 1 }, new int[] { 5201 }, new int[] { 3600 }, 324000, new int[] { }, new Vector2(17, -107));
-            techMoreRelic3.UnlockFunctions = new int[] { UnlockFunctionBegin };
-            techMoreRelic3.UnlockValues = new double[] { 1 };
-            techMoreRelic3.Level = 3;
-            techMoreRelic3.MaxLevel = 3;
-            techMoreRelic3.LevelCoef1 = 0;
-            techMoreRelic3.LevelCoef2 = 0;
-            techMoreRelic3.PreTechsImplicit = new int[] { 1303 };
-            techMoreRelic3.IsHiddenTech = true;
-            techMoreRelic3.PreItem = new int[] { 5201, 9513 };
-
-            TechProto techMoreRelic4 = ProtoRegistry.RegisterTech(UpgradeTechBegin + 3, "元驱动挂载点位扩展4", "元驱动挂载点位扩展描述", "元驱动挂载点位扩展结论", "Assets/DSPBattle/techr4", new int[] { UpgradeTechBegin + 2 }, new int[] { 5201 }, new int[] { 3600 }, 576000, new int[] { }, new Vector2(21, -107));
-            techMoreRelic4.UnlockFunctions = new int[] { UnlockFunctionBegin };
-            techMoreRelic4.UnlockValues = new double[] { 1 };
-            techMoreRelic4.Level = 4;
-            techMoreRelic4.MaxLevel = 4;
-            techMoreRelic4.LevelCoef1 = 0;
-            techMoreRelic4.LevelCoef2 = 0;
-            techMoreRelic4.PreTechsImplicit = new int[] { 1303 };
-            techMoreRelic4.IsHiddenTech = true;
-            techMoreRelic4.PreItem = new int[] { 5201, 9513 };
-
-            TechProto techMoreRelic5 = ProtoRegistry.RegisterTech(UpgradeTechBegin + 4, "元驱动挂载点位扩展5", "元驱动挂载点位扩展描述", "元驱动挂载点位扩展结论", "Assets/DSPBattle/techr5", new int[] { UpgradeTechBegin + 3 }, new int[] { 5201 }, new int[] { 3600 }, 900000, new int[] { }, new Vector2(25, -107));
-            techMoreRelic5.UnlockFunctions = new int[] { UnlockFunctionBegin };
-            techMoreRelic5.UnlockValues = new double[] { 1 };
-            techMoreRelic5.Level = 5;
-            techMoreRelic5.MaxLevel = 5;
-            techMoreRelic5.LevelCoef1 = 0;
-            techMoreRelic5.LevelCoef2 = 0;
-            techMoreRelic5.PreTechsImplicit = new int[] { 1303 };
-            techMoreRelic5.IsHiddenTech = true;
-            techMoreRelic5.PreItem = new int[] { 5201, 9513 };
-
-            TechProto techMoreRelic6 = ProtoRegistry.RegisterTech(UpgradeTechBegin + 5, "元驱动挂载点位扩展6", "元驱动挂载点位扩展描述", "元驱动挂载点位扩展结论", "Assets/DSPBattle/techr6", new int[] { UpgradeTechBegin + 4 }, new int[] { 5201 }, new int[] { 3600 }, 1296000, new int[] { }, new Vector2(29, -107));
-            techMoreRelic6.UnlockFunctions = new int[] { UnlockFunctionBegin };
-            techMoreRelic6.UnlockValues = new double[] { 1 };
-            techMoreRelic6.Level = 6;
-            techMoreRelic6.MaxLevel = 6;
-            techMoreRelic6.LevelCoef1 = 0;
-            techMoreRelic6.LevelCoef2 = 0;
-            techMoreRelic6.PreTechsImplicit = new int[] { 1303 };
-            techMoreRelic6.IsHiddenTech = true;
-            techMoreRelic6.PreItem = new int[] { 5201, 9513 };
-
-            TechProto techMoreRelic7 = ProtoRegistry.RegisterTech(UpgradeTechBegin + 6, "元驱动挂载点位扩展7", "元驱动挂载点位扩展描述", "元驱动挂载点位扩展结论", "Assets/DSPBattle/techr7", new int[] { UpgradeTechBegin + 5 }, new int[] { 5201 }, new int[] { 3600 }, 1764000, new int[] { }, new Vector2(33, -107));
-            techMoreRelic7.UnlockFunctions = new int[] { UnlockFunctionBegin };
-            techMoreRelic7.UnlockValues = new double[] { 1 };
-            techMoreRelic7.Level = 7;
-            techMoreRelic7.MaxLevel = 7;
-            techMoreRelic7.LevelCoef1 = 0;
-            techMoreRelic7.LevelCoef2 = 0;
-            techMoreRelic7.PreTechsImplicit = new int[] { 1303 };
-            techMoreRelic7.IsHiddenTech = true;
-            techMoreRelic7.PreItem = new int[] { 5201, 9513 };
-
-            TechProto techMoreRelic8 = ProtoRegistry.RegisterTech(UpgradeTechBegin + 7, "元驱动挂载点位扩展8", "元驱动挂载点位扩展描述", "元驱动挂载点位扩展结论", "Assets/DSPBattle/techr8", new int[] { UpgradeTechBegin + 6 }, new int[] { 5201 }, new int[] { 3600 }, 2304000, new int[] { }, new Vector2(37, -107));
-            techMoreRelic8.UnlockFunctions = new int[] { UnlockFunctionBegin };
-            techMoreRelic8.UnlockValues = new double[] { 1 };
-            techMoreRelic8.Level = 8;
-            techMoreRelic8.MaxLevel = 8;
-            techMoreRelic8.LevelCoef1 = 0;
-            techMoreRelic8.LevelCoef2 = 0;
-            techMoreRelic8.PreTechsImplicit = new int[] { 1303 };
-            techMoreRelic8.IsHiddenTech = true;
-            techMoreRelic8.PreItem = new int[] { 5201, 9513 };
-
-            // Void-Recipes
-            //ProtoRegistry.RegisterItem()
-        }
-
-        public static void AddEnemyProtoAndModels()
-        {
-            if (DFGEliteUnits.enabled)
+            TechProtoBuilder Tech(string key, int preferred, string name, long hash, string title = null)
             {
-                EnemyProto ori8128 = LDB.enemies.Select(8128);
-                EnemyProto elite8128 = ori8128.Copy();
-                elite8128.ID = 9128;
-                elite8128.ForceID = ori8128.ForceID;
-                elite8128.ModelCount = ori8128.ModelCount;
-                elite8128.ModelIndex = ori8128.ModelIndex;
-                elite8128.prefabDesc = ori8128.prefabDesc;
-                elite8128._iconSprite = ori8128.iconSprite;
-
-                LDBTool.PreAddProto(elite8128);
-
-                Utils.CopyModelProto(300, 770);
-                elite8128.ModelIndex = 770;
-                elite8128.prefabDesc.modelIndex = 770;
+                var builder = data.CreateTech(key, hashNeeded: hash, preferredId: preferred).Hidden();
+                builder.Proto.Name = title ?? name;
+                builder.Proto.PropertyOverrideItemArray = Array.Empty<IDCNT>();
+                builder.Proto.Desc = name + "描述";
+                builder.Proto.Conclusion = name + "结论";
+                builder.Proto.IconTag = "tc" + preferred;
+                data.RegisterLegacyId(ProtoKind.Tech, key, preferred, "moddsv");
+                return builder;
             }
-        }
 
-        public static void PostEditModelProto()
-        {
-            ModelProto model470 = LDB.models.Select(770);
-            if(model470 != null)
+            // 黑雾矩阵在原版走物品研究，扩展实验室矩阵的模组可改变这项判定。
+            bool labAcceptsFog = Array.IndexOf(LabComponent.matrixIds, 5201) >= 0;
+            BosonTechId = Tech("boson_control", 1999, "玻色子操控", 72000).AsTechnology().Position(65, -7)
+                .Icon(Assets + "bosontech").PreTechImplicit(1823).PreItem(5201).LabTech(labAcceptsFog).Matrix(5201, 400).Id;
+            ExpTechId = Tech("provide_hash", 1998, "提供算力", 299792458000L, "提供算力名称").AsTechnology()
+                .Position(65, -11).Icon(Assets + "rank10").PreItem(MedalId).Matrix(6006, 2).Id;
+            if (!Protos.TryResolveTechId(MegaPrefix + "nicoll_dyson_beam", out cannonTechId))
+                throw new InvalidOperationException("Missing MoreMegaStructure technology nicoll_dyson_beam.");
+            var guide = Tech("micro_star_guidance", 1997, "微型恒星能量引导", 36000).AsTechnology().Position(69, -3)
+                .PreTech(cannonTechId).PreItem(5201).LabTech(labAcceptsFog).Matrix(5201, 400).Proto;
+            guide.IconPath = "icons/achievement/115";
+            GuideTechId = guide.ID;
+
+            for (int i = 0; i < UpgradeTechIds.Length; i++)
             {
-                Debug.Log("\n\n\n MODEL not null\n\n\n");
-                model470.prefabDesc.enemyProtoId = 9128;
-                model470.HpMax = 9999999;
+                int level = i + 1;
+                long hash = level == 1 ? 72000 : 36000L * level * level;
+                var slot = Tech("drive_slot_" + level, 6601 + i, "元驱动挂载点位扩展", hash, "元驱动挂载点位扩展" + level)
+                    .AsUpgrade().Position(9 + 4 * i, -107).Icon(Assets + "techmd").PreTechImplicit(1303)
+                    .PreItem(5201).PreItem(MedalId).LabTech(labAcceptsFog).Matrix(5201, level == 1 ? 900 : level == 2 ? 1800 : 3600);
+                if (i > 0) slot.PreTech(UpgradeTechIds[i - 1]);
+                slot.Proto.Level = slot.Proto.MaxLevel = level;
+                slot.Proto.UnlockFunctions = new[] { UnlockFunctionBegin };
+                slot.Proto.UnlockValues = new[] { 1.0 };
+                UpgradeTechIds[i] = slot.Id;
             }
+
+            // 巨构在 DataUpdates 创建共享配方，并把它们挂到这里分配的科技上。
+            DspBattlePlugin.Battle.ConfigureTechnology(BosonTechId, CanAssign);
+            if (DFGEliteUnits.Enabled) DFGEliteUnits.Register(data);
         }
-        public static void AddTranslate()
+
+        private static MegaStructureValidationResult CanAssign(EMegaType type, StarData star)
         {
+            if (type == EMegaType.StarCannon && !GameMain.history.TechUnlocked(cannonTechId))
+                return new MegaStructureValidationResult(false, "先解锁恒星炮科技警告".Translate());
+            if (type == EMegaType.ScienceNexus && !GameMain.history.TechUnlocked(1508) && !GameMain.history.ItemUnlocked(MegaItem("science_rocket")))
+                return new MegaStructureValidationResult(false, "警告巨构科技未解锁".Translate());
+            return new MegaStructureValidationResult(true);
+        }
+
+        private static int MegaItem(string key)
+        {
+            if (DspBattlePlugin.Battle.TryGetItemId(key, out int id)) return id;
+            throw new InvalidOperationException($"Missing MoreMegaStructure item {key}.");
+        }
+
+        internal static bool IsMegaRocket(int id) => rockets.Contains(id);
+
+        private static void AddRecipes(ProtoPhaseContext data)
+        {
+            var recipe = data.CreateRecipe("craft_guardian_medal", ERecipeType.Smelt, 60, preferredId: 382)
+                .Input(1104, 2).Output(MedalId, 1).Handcraft().Icon(Assets + "rank10").Proto;
+            recipe.Explicit = false;
+            recipe.Name = "星河卫士奖章";
+            recipe.Description = "星河卫士奖章描述";
+            recipe.IconTag = "tcrmedal";
+            recipe.GridIndex = 9998;
+            data.RegisterLegacyId(ProtoKind.Recipe, "craft_guardian_medal", 382, "moddsv");
+
+            DropletId = MegaItem(BattleService.DropletKey);
+            IntegratedComponentId = MegaItem(BattleService.IntegratedComponentKey);
+            if (!Protos.TryResolveRecipeId(MegaPrefix + "craft_science_rocket", out ScienceRocketRecipeId))
+                throw new InvalidOperationException("Missing MoreMegaStructure recipe craft_science_rocket.");
+            rockets.Clear();
+            foreach (var key in new[] { "matter_rocket", "science_rocket", "warp_rocket", "assembly_rocket", "crystal_rocket", "cannon_rocket" })
+                rockets.Add(MegaItem(key));
+            BindEventItems();
+        }
+
+        private static void AddTranslate(ModContext mod)
+        {
+            void RegisterString(string key, string en, string cn) => mod.Text(key, cn, en);
             //官方星图界面 橙色高亮字体color=FD965EC0
             //增产效果的蓝色高亮字体 0.3821 0.8455 1 0.7059 : 61d8ffb4
 
@@ -970,7 +925,6 @@ namespace DSP_Battle
             RegisterString("深空来敌介绍5标题", "Meta-Drive", "元驱动");
             RegisterString("深空来敌介绍6标题", "Axiomatic Meta-Drive", "公理级元驱动");
 
-            ProtoRegistry.RegisterItem(9514, "水滴伤害增加", "", "Assets/DSPBattle/r0-10", 9999, 100, EItemType.Material);
 
 
             RegisterString("事件链窗口标题", "Meta Driver Event Chain", "元驱动事件链");
@@ -1021,10 +975,7 @@ namespace DSP_Battle
             RegisterString("免费随机次数", "Decode-track free re-roll ", "本次解码轨免费随机次数 ");
             RegisterString("获得物品", "Obtain ", "获得 ");
             RegisterString("此选项将导致", "<color=#FD965EC0>Result in:</color>", "<color=#FD965EC0>将导致：</color>");
-            if (MoreMegaStructure.MoreMegaStructure.GenesisCompatibility)
-                RegisterString("打开解译事件链", "Open meta driver interpretation event chain ( Ctrl + ~ )", "打开元驱动解译事件链 ( Ctrl + ~ )");
-            else
-                RegisterString("打开解译事件链", "Open meta driver interpretation event chain ( ~ )", "打开元驱动解译事件链 ( ~ )");
+            RegisterString("打开解译事件链", "Open meta-drive event chain", "打开元驱动解译事件链");
 
             RegisterString("预计剩余解译时间", "Estimated time of finishing", "预计剩余");
             RegisterString("decodeType21Title", "Analyzing Log File", "正在分析日志");
@@ -1042,8 +993,8 @@ namespace DSP_Battle
             RegisterString("下次立刻复活消耗不会增加", "Next reassembling cost won't increase.", "下次原地重组的消耗不会增加");
             RegisterString("使用元数据或复活币", "Use Metadata or Resurrect Coin", "使用 元数据 或 复活币");
 
-            RegisterString("剩余技能点", "<color=#d2853d>-  {0} ap not used, click to allocate ( L )</color>", "<color=#d2853d>-  {0} 个授权点未使用，点击以进行分配 ( L )</color>");
-            RegisterString("剩余技能点待确认", "<color=#d2853d>-  Ap allocation has not been confirmed ( L )</color>", "<color=#d2853d>-  有授权点分配尚未确认 ( L )</color>");
+            RegisterString("剩余技能点", "<color=#d2853d>-  {0} ap not used, click to allocate</color>", "<color=#d2853d>-  {0} 个授权点未使用，点击以进行分配</color>");
+            RegisterString("剩余技能点待确认", "<color=#d2853d>-  Ap allocation has not been confirmed</color>", "<color=#d2853d>-  有授权点分配尚未确认</color>");
             RegisterString("技能点", "Authorization Point", "授权点");
             RegisterString("已分配技能点", "Allocated", "已分配");
             RegisterString("技能点描述", "The Authorization point is a reward from the COSMO Technology Ethics Committee for your contribution to maintaining the safety of the sector, and you can use the authorization point to exchange any approved <color=#c2853d>Cosmic mensural modification technology</color> from the COSMO Technology Ethics Committee, which will be immediately broadcast to your sector.\n\nYou are permitted to provide a reasonable number of universe matrices to the COSMO Technology Ethics Committee to <color=#c2853d>reset</color> the allocation of all the athorization points, but you are not allowed to do any reverse engineering of the modification technology. The COSMO Technology Ethics Committee has the right to withdraw all authorization points or activated modifications when detecting your violation.", "授权点是COSMO技术伦理委员会对你维护星区安全功绩的奖励，你可以使用授权点从COSMO技术伦理委员会处换取任何受认可的<color=#c2853d>宇宙定律修正技术</color>，这些修正将被立即广播至此星区。\n\n你被允许向COSMO技术伦理委员会提供合理数量的宇宙矩阵以<color=#c2853d>重置</color>对授权点的分配，但你被禁止对定律修正技术进行任何的逆向工程，COSMO技术伦理委员会有权在检测到你的违规行为后收回全部的授权点或已启用的修正。");
@@ -1205,120 +1156,16 @@ namespace DSP_Battle
 
 
 
-        //public static void AddTutorialProtos()
-        //{
-        //    TutorialProto tp2 = LDB.tutorial.Select(1).Copy();
-        //    tp2.Name = "功勋阶级".Translate();
-        //    tp2.name = "功勋阶级".Translate();
-        //    tp2.Video = "";
-        //    tp2.PreText = "深空来敌介绍2前字";
-        //    tp2.PostText = "";
-        //    tp2.ID = 42;
-        //    LDBTool.PreAddProto(tp2);
-
-        //    TutorialProto tp5 = LDB.tutorial.Select(1).Copy();
-        //    tp5.Name = "深空来敌介绍5标题".Translate();
-        //    tp5.name = "深空来敌介绍5标题".Translate();
-        //    tp5.Video = "";
-        //    tp5.PreText = "深空来敌介绍5前字";
-        //    tp5.PostText = "";
-        //    tp5.ID = 43;
-        //    LDBTool.PreAddProto(tp5);
-
-        //    TutorialProto tp6 = LDB.tutorial.Select(1).Copy();
-        //    tp6.Name = "深空来敌介绍6标题".Translate();
-        //    tp6.name = "深空来敌介绍6标题".Translate();
-        //    tp6.Video = "";
-        //    tp6.PreText = "";
-        //    tp6.PostText = "";
-        //    tp6.ID = 44;
-        //    LDBTool.PreAddProto(tp6);
-        //}
-
-        public static void AddSingalProtos()
+        // 载入时原版已重建战斗机分类表和物品预制体。
+        internal static void ConfigureDroplet()
         {
-            //ProtoRegistry.RegisterSignal(701, "Assets/DSPBattle/r0-1", 3501, "r0-1", "遗物描述0-1");
-        }
-
-        //public static void RewriteTutorialProtosWhenLoad()
-        //{
-        //    TutorialProto relicTutorial = LDB.tutorial.Select(43);
-        //    TutorialProto relicCursedTutorial = LDB.tutorial.Select(44);
-        //    if (relicTutorial != null)
-        //    {
-        //        try
-        //        {
-        //            string text = "";
-        //            string text2 = ""; //这里必须分成两部分要不然英文部分过长，超过65000报错，无法显示
-        //            for (int type = 0; type < 2; type = (type + 1) % 5)
-        //            {
-        //                text += "<size=16>" + ($"圣物稀有度{type}").Translate() + "</size>\n";
-        //                for (int num = 0; num < Relic.relicNumByType[type]; num++)
-        //                {
-        //                    text += $"遗物名称带颜色{type}-{num}".Translate().Split('[')[0].Trim() + "</color>\n";
-        //                    text += $"遗物描述{type}-{num}".Translate();
-        //                    if ($"relicTipText{type}-{num}".Translate() != $"relicTipText{type}-{num}")
-        //                    {
-        //                        text += "\n" + $"relicTipText{type}-{num}".Translate();
-        //                    }
-        //                    text += "\n\n";
-        //                }
-        //                text += "\n";
-        //            }
-        //            relicTutorial.PreText = text;
-        //            for (int type = 2; type < 4; type++)
-        //            {
-        //                text2 += "<size=16>" + ($"圣物稀有度{type}").Translate() + "</size>\n";
-        //                for (int num = 0; num < Relic.relicNumByType[type]; num++)
-        //                {
-        //                    text2 += $"遗物名称带颜色{type}-{num}".Translate().Split('[')[0].Trim() + "</color>\n";
-        //                    text2 += $"遗物描述{type}-{num}".Translate();
-        //                    if ($"relicTipText{type}-{num}".Translate() != $"relicTipText{type}-{num}")
-        //                    {
-        //                        text2 += "\n" + $"relicTipText{type}-{num}".Translate();
-        //                    }
-        //                    text2 += "\n\n";
-        //                }
-        //                text2 += "\n";
-        //            }
-        //            relicTutorial.PostText = text2;
-
-        //            string text3 = "";
-        //            //text3 += "<size=16>" + ("圣物稀有度4").Translate() + "</size>\n";
-        //            text3 += "诅咒描述独立".Translate() + "\n\n";
-        //            for (int num = 0; num < Relic.relicNumByType[4]; num++)
-        //            {
-        //                text3 += $"遗物名称带颜色{4}-{num}".Translate().Split('[')[0].Trim() + "</color>\n";
-        //                text3 += $"遗物描述{4}-{num}".Translate();
-        //                if ($"relicTipText{4}-{num}".Translate() != $"relicTipText{4}-{num}")
-        //                {
-        //                    text3 += "\n" + $"relicTipText{4}-{num}".Translate();
-        //                }
-        //                text3 += "\n\n";
-        //            }
-        //            text3 += "\n";
-        //            relicCursedTutorial.PreText = text3;
-        //        }
-        //        catch (Exception)
-        //        { }
-        //    }
-        //}
-
-
-        public static void EditProtossWhenLoad()
-        {
-            ItemProto dropletItem = LDB.items.Select(9511);
-            if (dropletItem == null)
-                return;
-            dropletItem.DescFields = new int[] { 81, 82, 80, 59, 11, 1 };
-            //dropletItem.AmmoType = EAmmoType.Bullet;
-            dropletItem.prefabDesc = new PrefabDesc();
-            ref var desc = ref dropletItem.prefabDesc;
-            //desc.isCraftUnit = true;
-            desc.craftUnitMaxMovementSpeed = 30000;
-            desc.workEnergyPerTick = 500000;
-
-            StorageComponent.itemIsFighter[9511] = true;
+            var droplet = LDB.items.Select(DropletId);
+            if (droplet == null) throw new InvalidOperationException($"Missing droplet item {DropletId}.");
+            if (droplet.prefabDesc == null || droplet.prefabDesc == PrefabDesc.none)
+                droplet.prefabDesc = new PrefabDesc();
+            droplet.prefabDesc.craftUnitMaxMovementSpeed = 30000;
+            droplet.prefabDesc.workEnergyPerTick = 500000;
+            StorageComponent.itemIsFighter[DropletId] = true;
         }
 
         // 在import末尾调用
@@ -1334,183 +1181,6 @@ namespace DSP_Battle
             else
                 GameMain.history.UnlockTutorial(i);
         }
-
-        //public static void PostDataAction()
-        //{
-        //    ItemProto.InitFluids();
-        //    ItemProto.InitItemIds();
-        //    ItemProto.InitFuelNeeds();
-        //    ItemProto.InitItemIndices();
-        //    ItemProto.InitMechaMaterials();
-
-        //    foreach (var proto in LDB.items.dataArray)
-        //    {
-        //        if (proto.ID > 8000) // Keep compability with stack mod 
-        //        {
-        //            StorageComponent.itemIsFuel[proto.ID] = proto.HeatValue > 0L;
-        //            StorageComponent.itemStackCount[proto.ID] = proto.StackSize;
-        //        }
-        //    }
-
-        //    LDB.items.Select(9500).Description = LDB.items.Select(9500).description = "多功能集成组件描述gm2".Translate();
-
-        //    LDB.models.OnAfterDeserialize();
-        //    LDB.models.Select(311).prefabDesc.modelIndex = 311;
-        //    LDB.items.Select(8011).ModelIndex = 311;
-        //    LDB.items.Select(8011).prefabDesc = LDB.models.Select(311).prefabDesc;
-
-        //    LDB.models.Select(312).prefabDesc.modelIndex = 312;
-        //    LDB.items.Select(8012).ModelIndex = 312;
-        //    LDB.items.Select(8012).prefabDesc = LDB.models.Select(312).prefabDesc;
-
-        //    LDB.models.Select(314).prefabDesc.modelIndex = 314;
-        //    LDB.items.Select(8014).ModelIndex = 314;
-        //    LDB.items.Select(8014).prefabDesc = LDB.models.Select(314).prefabDesc;
-
-        //    LDB.models.Select(313).prefabDesc.modelIndex = 313;
-        //    LDB.items.Select(8013).ModelIndex = 313;
-        //    LDB.items.Select(8013).prefabDesc = LDB.models.Select(313).prefabDesc;
-
-        //    LDB.models.Select(315).prefabDesc.modelIndex = 315;
-        //    LDB.items.Select(8030).ModelIndex = 315;
-        //    LDB.items.Select(8030).prefabDesc = LDB.models.Select(315).prefabDesc;
-
-        //    LDB.models.Select(316).prefabDesc.modelIndex = 316;
-        //    LDB.items.Select(8031).ModelIndex = 316;
-        //    LDB.items.Select(8031).prefabDesc = LDB.models.Select(316).prefabDesc;
-
-        //    //LDB.models.Select(317).prefabDesc.modelIndex = 317;
-        //    //LDB.items.Select(8036).ModelIndex = 317;
-        //    //LDB.items.Select(8036).prefabDesc = LDB.models.Select(317).prefabDesc;
-
-        //    // LDB.items.Select(2206).prefabDesc.ener
-        //    LDB.items.Select(2206).prefabDesc.inputEnergyPerTick = 150000;
-        //    LDB.items.Select(2206).prefabDesc.outputEnergyPerTick = 150000;
-        //    LDB.items.Select(2206).prefabDesc.maxAcuEnergy = 540000000;
-        //    LDB.items.Select(2207).prefabDesc.inputEnergyPerTick = 150000;
-        //    LDB.items.Select(2207).prefabDesc.outputEnergyPerTick = 150000;
-        //    LDB.items.Select(2207).prefabDesc.maxAcuEnergy = 540000000;
-
-        //    if (Configs.enableProliferator4)
-        //    {
-        //        LDB.models.Select(120).prefabDesc.incItemId = new int[] { 1141, 1142, 1143, 8034 };
-        //        LDB.techs.Select(1132).Position = new Vector2(29, -19);
-        //        LDB.techs.Select(1416).Position = new Vector2(29, -15);
-        //        LDB.techs.Select(1153).Position = new Vector2(33, -11);
-        //    }
-
-        //    //以下为星球发动机模型修改
-        //    if (Configs.developerMode)
-        //    {
-        //        var prefab = LDB.items.Select(8031).prefabDesc;
-        //        var oriPrefab = LDB.models.Select(68).prefabDesc;
-        //        var originalMeshVertices = new Vector3[prefab.lodCount][];
-        //        for (int i = 0; i < prefab.lodCount; i++)
-        //        {
-        //            var vertices = prefab.lodMeshes[i].vertices;
-        //            originalMeshVertices[i] = new Vector3[vertices.Length];
-        //            for (int j = 0; j < vertices.Length; j++)
-        //            {
-        //                originalMeshVertices[i][j] = vertices[j];
-        //            }
-        //        }
-        //        //碰撞
-        //        prefab.colliders = new ColliderData[oriPrefab.colliders.Length];
-        //        for (int i = 0; i < prefab.colliders.Length; i++)
-        //        {
-        //            prefab.colliders[i] = oriPrefab.colliders[i];
-        //            prefab.colliders[i].ext.x *= 2f;
-        //            prefab.colliders[i].ext.y *= 3f;
-        //            prefab.colliders[i].ext.z *= 2f;
-        //        }
-        //        prefab.buildColliders = new ColliderData[oriPrefab.buildColliders.Length];
-        //        for (int i = 0; i < prefab.buildColliders.Length; i++)
-        //        {
-        //            prefab.buildColliders[i] = oriPrefab.buildColliders[i];
-        //            prefab.buildColliders[i].ext.x *= 2f;
-        //            prefab.buildColliders[i].ext.y *= 3f;
-        //            prefab.buildColliders[i].ext.z *= 2f;
-        //        }
-        //        prefab.buildCollider.ext.x *= 1f;
-        //        prefab.buildCollider.ext.z *= 1f;
-        //        //静态顶点（prebuild）
-        //        for (int i = 0; i < prefab.lodCount; i++)
-        //        {
-        //            var mesh = prefab.lodMeshes[i];
-        //            var oriVerts = originalMeshVertices[i];
-        //            var vertices = mesh.vertices;
-        //            for (int j = 0; j < oriVerts.Length; j++)
-        //            {
-        //                Vector3 vert = oriVerts[j];
-        //                vert.x *= 4;
-        //                vert.y *= 2f;
-        //                vert.z *= 4;
-        //                if(vert.y <=3)
-        //                {
-        //                    vert.x *= 1.7f;
-        //                    vert.z *= 1.7f;
-        //                }
-        //                else if(vert.y >= 4 && vert.y <= 6)
-        //                {
-        //                    vert.x *= 2.2f;
-        //                    vert.z *= 2.2f;
-        //                }
-        //                else if (vert.y >= 7)
-        //                {
-        //                    vert.x *= 0.5f;
-        //                    vert.z *= 0.5f;
-        //                }
-        //                vertices[j] = vert;
-        //            }
-        //            mesh.vertices = vertices;
-        //        }
-        //        //动画顶点
-        //        for (int i = 0; i < 1; i++)
-        //        {
-        //            List<int> centerHighP = new List<int>();
-        //            List<int> highP2 = new List<int>();
-        //            int loop = (int)prefab.lodVertas[i].vertexType;
-        //            if (loop == 0) loop = 12;
-        //            //Utils.Log($"lodV index {i} have dataLength{prefab.lodVertas[i].dataLength} whose type is {prefab.lodVertas[i].vertexType}\n frame count is {prefab.lodVertas[i].frameCount} and frameStride is {prefab.lodVertas[i].frameStride} vertex count is {prefab.lodVertas[i].vertexCount} and vertex size is {prefab.lodVertas[i].vertexSize}");
-        //            for (int j = 0; j < prefab.lodVertas[i].dataLength; j++)
-        //            {
-        //                if (j % loop == 2) //整体放大
-        //                {
-        //                    prefab.lodVertas[i].data[j - 2] *= 4;
-        //                    prefab.lodVertas[i].data[j - 1] *= 3;
-        //                    prefab.lodVertas[i].data[j] *= 4;
-        //                }
-        //                if(j%loop == 2 && prefab.lodVertas[i].data[j - 1] <=3) //底座放大
-        //                {
-        //                    prefab.lodVertas[i].data[j - 2] *= 1.75f;
-        //                    prefab.lodVertas[i].data[j] *= 1.75f;
-        //                }
-        //                if (j % loop == 2 && prefab.lodVertas[i].data[j - 1] >= 6 && prefab.lodVertas[i].data[j - 1] <= 8) //中间不再收紧
-        //                {
-        //                    prefab.lodVertas[i].data[j - 2] *= 2.2f;
-        //                    prefab.lodVertas[i].data[j] *= 2.2f;
-        //                }
-        //                if (j % loop == 2 && j > 15318 * 60)//得到结果是j%15318>=4772的
-        //                {
-        //                    if (prefab.lodVertas[i].data[j - 1] > 155 && !highP2.Contains(j % 15318))
-        //                        highP2.Add(j % 15318);
-        //                }
-        //            }
-        //            for (int j = 0; j < prefab.lodVertas[i].dataLength; j++)
-        //            {
-        //                if (j % loop == 2 && highP2.Contains(j%15318))
-        //                {
-        //                    prefab.lodVertas[i].data[j - 2] = 0f;
-        //                    prefab.lodVertas[i].data[j - 1] =400;
-        //                    prefab.lodVertas[i].data[j] = 0f;
-        //                }
-        //            }
-        //        }
-        //    }
-
-
-        //    GameMain.gpuiManager.Init();
-        //}
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(GameHistoryData), "UnlockTechFunction")]
@@ -1589,8 +1259,9 @@ namespace DSP_Battle
         //    }
         //}
 
-        public static void InitEventProtos()
+        private static void InitEventProtos(ModContext mod)
         {
+            void RegisterString(string key, string en, string cn) => mod.Text(key, cn, en);
             EventSystem.protos = new Dictionary<int, EventProto>();
             EventSystem.alterProtos = new Dictionary<int, List<int>>();
             // 1 接入点
@@ -1984,7 +1655,6 @@ namespace DSP_Battle
             {
                 int id = 4201;
                 var ep = new EventProto(id);
-                ep.SetRequest(new int[] { 19486 }, new int[] { 10 });
                 ep.SetDecision(0, new int[] { }, new int[] { -1 }, new int[] { 0 });
                 ep.SetDecision(1, new int[] { }, new int[] { 19999, 24, 6, 7 }, new int[] { 0, 3600 * 3, -25, -50 });
                 ep.SetDecision(2, new int[] { 0 }, new int[] { 19999, 24 }, new int[] { 0, 3600 * 10 });
@@ -1998,7 +1668,6 @@ namespace DSP_Battle
             {
                 int id = 4301;
                 var ep = new EventProto(id);
-                ep.SetRequest(new int[] { 19486 }, new int[] { 100 });
                 ep.SetDecision(0, new int[] { }, new int[] { -1 }, new int[] { 0 });
                 ep.SetDecision(1, new int[] { }, new int[] { 19998, 6, 7 }, new int[] { 0, -25, -50 });
                 ep.SetDecision(2, new int[] { 0 }, new int[] { 19998 }, new int[] { 0 });
@@ -2048,7 +1717,6 @@ namespace DSP_Battle
             {
                 int id = 4401;
                 var ep = new EventProto(id);
-                ep.SetRequest(new int[] { 19486 }, new int[] { 200 });
                 ep.SetDecision(0, new int[] { }, new int[] { -1 }, new int[] { 0 });
                 ep.SetDecision(1, new int[] { }, new int[] { 19998, 6, 7 }, new int[] { 0, -25, -50 });
                 ep.SetDecision(2, new int[] { 0 }, new int[] { 19998 }, new int[] { 0 });
@@ -2156,6 +1824,16 @@ namespace DSP_Battle
                 RegisterString("epdt" + id.ToString() + "-0", "OK", "好的");
             }
 
+        }
+
+        private static void BindEventItems()
+        {
+            int computer = MegaItem("quantum_computer");
+            int ring = MegaItem("constraint_ring");
+            int disc = MegaItem("resonance_disc");
+            EventSystem.protos[4201].SetRequest(new[] { EventRecorder.ProtoRequest(1, computer) }, new[] { 10 });
+            EventSystem.protos[4301].SetRequest(new[] { EventRecorder.ProtoRequest(1, computer) }, new[] { 100 });
+            EventSystem.protos[4401].SetRequest(new[] { EventRecorder.ProtoRequest(1, computer) }, new[] { 200 });
             EventSystem.alterItems = new List<List<Tuple<int, int>>>();
             List<Tuple<int, int>> altItem0 = new List<Tuple<int, int>>();
             for (int i = 1101; i <= 1109; i++)
@@ -2210,8 +1888,8 @@ namespace DSP_Battle
                 new Tuple<int, int>(1402, 200),
                 new Tuple<int, int>(1403, 200),
                 new Tuple<int, int>(1803, 30),
-                new Tuple<int, int>(9481, 50),
-                new Tuple<int, int>(9484, 80),
+                new Tuple<int, int>(ring, 50),
+                new Tuple<int, int>(disc, 80),
                 new Tuple<int, int>(6005, 100)
             };
             EventSystem.alterItems.Add(altItem3);
@@ -2230,9 +1908,9 @@ namespace DSP_Battle
                 new Tuple<int, int>(1402, 400),
                 new Tuple<int, int>(1403, 400),
                 new Tuple<int, int>(1804, 30),
-                new Tuple<int, int>(9481, 120),
-                new Tuple<int, int>(9484, 150),
-                new Tuple<int, int>(9486, 50),
+                new Tuple<int, int>(ring, 120),
+                new Tuple<int, int>(disc, 150),
+                new Tuple<int, int>(computer, 50),
                 new Tuple<int, int>(6005, 200),
                 new Tuple<int, int>(6006, 150),
                 new Tuple<int, int>(5202, 300),
@@ -2267,6 +1945,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ItemProto), "GetPropName")]
         public static void GetPropNamePatch(ref ItemProto __instance, int index, ref string __result)
         {
+            if (__instance.ID != DropletId) return;
             if ((ulong)index >= (ulong)((long)__instance.DescFields.Length))
             {
                 __result = "";
@@ -2290,6 +1969,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ItemProto), "GetPropValue")]
         public static void GetPropValuePatch(ref ItemProto __instance, int index, ref string __result)
         {
+            if (__instance.ID != DropletId) return;
             if ((ulong)index >= (ulong)((long)__instance.DescFields.Length))
             {
                 __result = "";
@@ -2310,207 +1990,5 @@ namespace DSP_Battle
                     return;
             }
         }
-
-
-
-        //[HarmonyPrefix]
-        //[HarmonyPatch(typeof(LabMatrixEffect), "Update")]
-        //public static bool LabMatrixEffectUpdatePatch(ref LabMatrixEffect __instance)
-        //{
-        //    __instance.time += (double)Time.deltaTime;
-        //    double num = __instance.time / 1000.0;
-        //    float num2 = (float)((num - Math.Floor(num)) * 1000.0);
-        //    Vector3 localEulerAngles = new Vector3(num2 * 37f, num2 * 101f, num2 * 23f);
-        //    __instance.matrixCube.localEulerAngles = localEulerAngles;
-        //    int currentTech = __instance.history.currentTech;
-        //    TechProto techProto = LDB.techs.Select(currentTech);
-        //    bool flag = false;
-        //    if (currentTech > 0 && techProto != null && techProto.IsLabTech && GameMain.history.techStates.ContainsKey(currentTech))
-        //    {
-        //        TechState techState = __instance.history.techStates[currentTech];
-        //        flag = true;
-        //    }
-        //    if (!flag)
-        //    {
-        //    }
-        //    __instance.techGroup.gameObject.SetActive(flag);
-        //    Array.Clear(__instance.techMatUse, 0, __instance.techMatUse.Length);
-        //    if (flag)
-        //    {
-        //        for (int i = 0; i < techProto.Items.Length; i++)
-        //        {
-        //            int num3 = techProto.Items[i] - LabComponent.matrixIds[0];
-        //            if (num3 < 0 || num3 > __instance.techMatUse.Length) continue;
-        //            __instance.techMatUse[num3] = true;
-        //        }
-        //    }
-        //    for (int j = 0; j < __instance.techCubes.Length; j++)
-        //    {
-        //        __instance.techCubes[j].gameObject.SetActive(__instance.techMatUse[j]);
-        //    }
-        //    int num4 = 0;
-        //    for (int k = 0; k < __instance.techCubes.Length; k++)
-        //    {
-        //        if (__instance.techMatUse[k])
-        //        {
-        //            num4++;
-        //        }
-        //    }
-        //    int num5 = 0;
-        //    for (int l = 0; l < __instance.techCubes.Length; l++)
-        //    {
-        //        if (__instance.techCubes[l].gameObject.activeSelf)
-        //        {
-        //            float num6 = 360f * (float)num5 / (float)num4;
-        //            float f = (num2 * 47f + num6) * 0.017453292f;
-        //            float f2 = num2 * 121f * 0.017453292f;
-        //            Vector3 localPosition = new Vector3(Mathf.Cos(f) * 0.7f, Mathf.Sin(f) * 0.7f, Mathf.Sin(f2) * 0.5f);
-        //            __instance.techCubes[l].localPosition = localPosition;
-        //            Vector3 localEulerAngles2 = new Vector3(num2 * 37f, num2 * 101f + num6, num2 * 23f);
-        //            __instance.techCubes[l].localEulerAngles = localEulerAngles2;
-        //            num5++;
-        //        }
-        //    }
-
-        //    return false;
-        //}
-
-
-        //public static int[] GetBulletInfos(int protoId)
-        //{
-        //    switch (protoId)
-        //    {
-        //        case 8001:
-        //            return new int[] { Configs.bullet1Atk, Mathf.RoundToInt((float)Configs.bullet1Speed), 0 };
-        //        case 8002:
-        //            return new int[] { Configs.bullet2Atk, Mathf.RoundToInt((float)Configs.bullet2Speed), 0 };
-        //        case 8003:
-        //            return new int[] { Configs.bullet3Atk, Mathf.RoundToInt((float)Configs.bullet3Speed), 0 };
-        //        case 8004:
-        //            return new int[] { Configs.missile1Atk, Mathf.RoundToInt((float)Configs.missile1Speed), Configs.missile1Range };
-        //        case 8005:
-        //            return new int[] { Configs.missile2Atk, Mathf.RoundToInt((float)Configs.missile2Speed), Configs.missile2Range };
-        //        case 8006:
-        //            return new int[] { Configs.missile3Atk, Mathf.RoundToInt((float)Configs.missile3Speed), Configs.missile3Range };
-        //        case 8007:
-        //        case 8014:
-        //            return new int[] { Configs.bullet4Atk, Mathf.RoundToInt((float)Configs.bullet4Speed), 0 };
-        //        case 9511: //水滴
-        //            return new int[] { Configs.dropletAtk, Mathf.RoundToInt((float)Configs.dropletSpd), 0 };
-        //        default:
-        //            return new int[] { 0, 0, 0 };
-        //    }
-        //}
-
-        ////public static void ChangeTabName(Proto proto)
-        ////{
-        ////    if(proto is StringProto && proto.name == "MegaStructures")
-        ////    {
-        ////        var item = proto as StringProto;
-        ////        item.ZHCN = "轨道防御";
-        ////        item.ENUS = "Defense";
-        ////        item.FRFR = "Defense";
-        ////    }
-        ////}
-
-        public static void ReCheckTechUnlockRecipes()
-        {
-            //if (!GameMain.history.TechState(1920).unlocked && GameMain.history.RecipeUnlocked(538))
-            //{
-            //    GameMain.history.recipeUnlocked.Remove(538);
-            //}
-            //if (!GameMain.history.TechState(1921).unlocked && GameMain.history.RecipeUnlocked(540))
-            //{
-            //    GameMain.history.recipeUnlocked.Remove(540);
-            //}
-            //if (!GameMain.history.TechState(1922).unlocked)
-            //{
-            //    if (GameMain.history.RecipeUnlocked(537))
-            //        GameMain.history.recipeUnlocked.Remove(537);
-            //    if (GameMain.history.RecipeUnlocked(541))
-            //        GameMain.history.recipeUnlocked.Remove(541);
-            //}
-            //if (!GameMain.history.TechState(1923).unlocked && GameMain.history.RecipeUnlocked(542))
-            //{
-            //    GameMain.history.recipeUnlocked.Remove(542);
-            //}
-            //if (!GameMain.history.TechState(1924).unlocked && GameMain.history.RecipeUnlocked(539))
-            //{
-            //    GameMain.history.recipeUnlocked.Remove(539);
-            //}
-        }
-
-
-        ////[HarmonyPrefix]
-        ////[HarmonyPatch(typeof(TechProto), "GenPropertyOverrideItems")]
-        ////public static bool TechGenOverrideItemsPatch(ref TechProto __instance, TechProto proto)
-        ////{
-        ////    if (!Configs.developerMode) return true;
-        ////    if (proto.PropertyOverrideItems != null) return true;
-        ////    __instance.PropertyItemCounts = new int[] { 1 };
-        ////    __instance.PropertyOverrideItems = new int[] { 6001 };
-        ////    __instance.PropertyOverrideItemArray = new IDCNT[1];
-        ////    __instance.PropertyOverrideItemArray[0] = new IDCNT(6001, 1);
-        ////    return false;
-        ////}
-
-
-        //[HarmonyPrefix]
-        //[HarmonyPatch(typeof(UITechNode), "OnBuyoutButtonClick")]
-        //public static bool BuyoutTechPrePatch(ref UITechNode __instance, int _data)
-        //{
-        //    TechProto tech = __instance.techProto;
-        //    if (tech == null || tech.Items == null) return true;
-        //    for (int i = 0; i < tech.Items.Length; i++)
-        //    {
-        //        if(tech.Items[i] >= 6003 && tech.Items[i] <= 6006 || tech.Items[i] == 8032 || tech.ID == 1901)
-        //        {
-        //            UIRealtimeTip.Popup("被深空来敌mod禁止".Translate(), true, 0);
-        //            return false;
-        //        }
-        //    }
-
-        //    return true;
-        //}
-
-        //[HarmonyPostfix]
-        //[HarmonyPatch(typeof(UITechNode), "UpdateInfoDynamic")]
-        //public static void UITechNodeUpdateInfoDynamicPostPatch(ref UITechNode __instance)
-        //{
-        //    TechProto tech = __instance.techProto;
-        //    if (tech == null || tech.Items == null) return;
-        //    for (int i = 0; i < tech.Items.Length; i++)
-        //    {
-        //        if (tech.Items[i] >= 6003 && tech.Items[i] <= 6006 || tech.Items[i] == 8032 || tech.ID == 1901)
-        //        {
-        //            __instance.buyoutButton.transitions[0].normalColor = __instance.buyoutNormalColor1;
-        //            __instance.buyoutButton.transitions[0].mouseoverColor = __instance.buyoutMouseOverColor1;
-        //            __instance.buyoutButton.transitions[0].pressedColor = __instance.buyoutPressedColor1;
-        //            return;
-        //        }
-        //    }
-
-        //}
-
-        //[HarmonyPostfix]
-        //[HarmonyPatch(typeof(UISpraycoaterWindow), "RefreshSpraycoaterWindow")]
-        //public static void RefreshSpraycoaterWindowPostPatch(ref UISpraycoaterWindow __instance, SpraycoaterComponent spraycoater)
-        //{
-        //    if (Configs.enableProliferator4 && spraycoater.incItemId != 0 && spraycoater.incCount > 0)
-        //    {
-        //        ItemProto itemProto = LDB.items.Select(spraycoater.incItemId);
-        //        if (itemProto.Ability >= 6)
-        //        {
-        //            Color color = new Color(0, 0.5f, 0.6f);
-        //            __instance.tankFillOutlineImage.color = new Color(color.r, color.g, color.b, color.a * 4f);
-        //            __instance.tankCountText.color = new Color(color.r, color.g, color.b, color.a * 4f);
-        //            __instance.tankFillMaskImage.color = color;
-        //            __instance.incInfoText1.color = new Color(color.r, color.g, color.b, color.a * 4f);
-        //            __instance.incInfoText2.color = new Color(color.r, color.g, color.b, color.a * 4f);
-        //            __instance.incInfoText3.color = new Color(color.r, color.g, color.b, color.a * 4f);
-        //        }
-
-        //    }
-        //}
     }
 }

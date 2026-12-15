@@ -1,13 +1,11 @@
 {
   "name": "TheyComeFromVoid",
   "description": "A tower-defense-like combat system for Dyson Sphere Program. Prepare your defense system, build your weapons and bullets, and... FIRE!!!!!  一个类塔防的戴森球计划战斗系统。构建你的防御体系，制作武器和子弹，迎击来犯之敌！",
-  "version_number": "2.0.0",
+  "version_number": "3.4.26",
   "dependencies": [
     "xiaoye97-BepInEx-5.4.17",
-    "xiaoye97-LDBTool-2.0.1",
-    "CommonAPI-DSPModSave-1.1.2",
-    "CommonAPI-CommonAPI-1.5.0",
-    "jinxOAO-MoreMegaStructure-1.0.0"
+    "DSPModding-DSPCore-0.1.0",
+    "jinxOAO-MoreMegaStructure-2.0.4"
   ],
   "website_url": "https://github.com/ckcz123/DSP_Battle"
 }

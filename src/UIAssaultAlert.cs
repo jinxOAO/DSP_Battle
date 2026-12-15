@@ -1,8 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using HarmonyLib;
 using UnityEngine;
 
@@ -10,6 +7,9 @@ namespace DSP_Battle
 {
     public class UIAssaultAlert
     {
+        private static readonly Func<object, float> UrgentValue = AccessTools.MethodDelegate<Func<object, float>>(
+            AccessTools.Method(typeof(UIDarkFogMonitor), "UrgentValue"));
+
         // UIDarkfogMonitor OrganizeTargetList可能是用于排序黑雾威胁程度用来显示的
         // color
         // frame 和 frameTint 是主条的框色，可以理解为frame为框色的底层色，frameTint从左往右在上加盖颜色，且从左到右覆盖率逐渐降低，逐渐过渡为很偏frame本身的颜色
@@ -53,6 +53,7 @@ namespace DSP_Battle
             }
             else
             {
+                if (enemyDFHiveSystem == null || AssaultController.alertHives == null) return true;
                 int byAstroIndex = enemyDFHiveSystem.hiveAstroId - 1000000;
                 if (byAstroIndex >= 0 && byAstroIndex < AssaultController.alertHives.Length)
                 {
@@ -77,19 +78,20 @@ namespace DSP_Battle
         // 将其他恒星系的 虚空入侵中的巢穴 加入左上角显示列表
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIDarkFogMonitor), "OrganizeTargetList")]
-        public static void OrganizeTargetListPostfix(ref UIDarkFogMonitor __instance)
+        public static void OrganizeTargetListPostfix(ref UIDarkFogMonitor __instance, StarData ___localStar, List<EnemyDFHiveSystem> ___hives)
         {
             List<object> targetsExt = new List<object>();
             List<double> targetsUrgentsExt = new List<double>();
             for (int i = 0; i < AssaultController.assaultHives.Count; i++)
             {
                 AssaultHive ah = AssaultController.assaultHives[i];
+                if (ah.hive == null) continue;
                 int starIndex = ah.starIndex;
-                if (__instance.localStar == null || __instance.localStar.index != starIndex)
+                if (___localStar == null || ___localStar.index != starIndex)
                 {
-                    if (!__instance.hives.Contains(ah.hive))
+                    if (!___hives.Contains(ah.hive))
                     {
-                        __instance.hives.Add(ah.hive);
+                        ___hives.Add(ah.hive);
                         targetsExt.Add(ah.hive);
                     }
                 }
@@ -98,7 +100,7 @@ namespace DSP_Battle
             {
                 foreach (object target in targetsExt)
                 {
-                    targetsUrgentsExt.Add(UIDarkFogMonitor.UrgentValue(target));
+                    targetsUrgentsExt.Add(UrgentValue(target));
                 }
 
                 for (int i = 0; i < __instance.targets.Count; i++)
@@ -210,7 +212,7 @@ namespace DSP_Battle
                             }
                             else if (state == EAssaultHiveState.Assault)
                             {
-                                __instance.threatValueText.text = string.Format("虚空入侵进攻中".Translate(), ah.time / 60 / 60, ah.time / 60 % 60, ah.hive.totalIncomingAssaultingUnitCount);
+                                __instance.threatValueText.text = string.Format("虚空入侵进攻中".Translate(), ah.time / 60 / 60, ah.time / 60 % 60, ah.hive?.totalIncomingAssaultingUnitCount ?? 0);
                             }
 
                             if (__instance.thrtButton.tips.tipTitle != "削弱入侵标题")
@@ -295,19 +297,19 @@ namespace DSP_Battle
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIDarkFogMonitor), "RefreshEntries")]
-        public static void CheckIfMouseIn(ref UIDarkFogMonitor __instance)
+        public static void CheckIfMouseIn(ref UIDarkFogMonitor __instance, List<UIDarkFogMonitorEntry> ___hiveEntries)
         {
             if (!GameMain.data.gameDesc.isCombatMode)
                 return;
 
             showAmount = false;
-            if (__instance.hiveEntries != null)
+            if (___hiveEntries != null)
             {
-                for (int i = 0; i < __instance.hiveEntries.Count; i++)
+                for (int i = 0; i < ___hiveEntries.Count; i++)
                 {
-                    if (__instance.hiveEntries[i] != null)
+                    if (___hiveEntries[i] != null)
                     {
-                        UIDarkFogMonitorEntry entry = __instance.hiveEntries[i];
+                        UIDarkFogMonitorEntry entry = ___hiveEntries[i];
                         if (entry.targetHive != null)
                         {
                             int byAstroIndex = entry.targetHive.hiveAstroId - 1000000;

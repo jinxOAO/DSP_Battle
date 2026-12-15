@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using HarmonyLib;
+﻿using HarmonyLib;
 
 namespace DSP_Battle
 {
@@ -12,11 +7,12 @@ namespace DSP_Battle
         // modifier 2 额外护甲 UI显示
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIEnemyBriefInfo), "_OnUpdate")]
-        public static void UpdatePostPatch(ref UIEnemyBriefInfo __instance)
+        public static void UpdatePostPatch(ref UIEnemyBriefInfo __instance, bool ___display, int ___frame,
+            string ___greyColorPrefix, string ___colorPostfix)
         {
-            if (__instance.display)
+            if (___display)
             {
-                if (__instance.frame %4 == 0 || __instance.frame <= 16)
+                if (___frame %4 == 0 || ___frame <= 16)
                 {
                     if (__instance.enemyInfo.prefabDesc != null && __instance.enemyInfo.enemyProto != null && __instance.enemyInfo.enemyProto.IsSpace && AssaultController.CheckHiveHasModifier(__instance.enemyInfo.astroId))
                     {
@@ -25,9 +21,9 @@ namespace DSP_Battle
                         realArmorText = string.Concat(new string[]
                         {
                             ((float)__instance.enemyInfo.level * 0.5 + AssaultController.modifier[2]).ToString("0.#"),
-                            __instance.greyColorPrefix,
+                            ___greyColorPrefix,
                             " hp",
-                            __instance.colorPostfix,
+                            ___colorPostfix,
                             "\r\n"
                         });
 

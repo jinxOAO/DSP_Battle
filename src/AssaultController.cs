@@ -1,18 +1,17 @@
 ﻿using HarmonyLib;
-using rail;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics.Eventing.Reader;
 using System.IO;
 using System.Linq;
-using System.Security.Permissions;
-using UnityEngine;
 
 namespace DSP_Battle
 {
     public static class AssaultController
     {
+        private delegate int AddEnemy(SpaceSector sector, ref EnemyData enemy, EnemyDFHiveSystem hive, int builderIndex, bool isPreview);
+        private static readonly AddEnemy AddEnemyDataWithComponents = AccessTools.MethodDelegate<AddEnemy>(
+            AccessTools.Method(typeof(SpaceSector), "AddEnemyDataWithComponents"));
+
         // 存档内容
         public static bool voidInvasionEnabled = false; // 入侵逻辑是否已开启
         public static int difficulty = 2;
@@ -68,7 +67,7 @@ namespace DSP_Battle
 
         public static void InitWhenLoad()
         {
-            voidInvasionEnabled = false;
+            voidInvasionEnabled = assaultActive = false;
             difficulty = 2;
             assaultHives = new List<AssaultHive>();
             expandingHives = new int[GameMain.spaceSector.maxHiveCount];
@@ -85,8 +84,9 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void LogicTick(long frameCounter)
         {
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.Assault);
+            if (MP.IsClient) return;
+            using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var sampleAssault = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.Assault);
 
             // 一定条件下，开启新入侵
             if (voidInvasionEnabled && assaultHives.Count == 0 && frameCounter % 3600 == 0)
@@ -122,23 +122,7 @@ namespace DSP_Battle
             if (modifierEnabled && Configs.combatState == 3)
             {
                 // modifier 10 禁止太空舰队作战
-                if (modifier[10] != 0)
-                {
-                    CombatModuleComponent spaceModule = GameMain.mainPlayer?.mecha?.spaceCombatModule;
-                    if (spaceModule != null)
-                    {
-                        ModuleFleet[] fleets = spaceModule.moduleFleets;
-                        for (int i = 0; i < fleets.Length; i++)
-                        {
-                            if (fleets[i].protoId != DropletFleetPatchers.fleetConfigId1 && fleets[i].protoId != DropletFleetPatchers.fleetConfigId2)
-                            {
-                                fleets[i].fleetEnabled = false;
-                            }
-                        }
-                    }
-                }
-
-                // modifier 13 极快航速
+                if (modifier[10] != 0) SetFleetsEnabled(false);
                 if (modifier[13] > 0)
                 {
                     SpaceSector.PrefabDescByModelIndex[lancerModelIndex].unitMarchMovementSpeed = oriLancerMarchMovementSpeed * (modifier[13] * 1.0f / 100f);
@@ -147,14 +131,17 @@ namespace DSP_Battle
             }
             PostLogicTick(frameCounter);
             // SpaceSector.PrefabDescByModelIndex[lancerModelIndex].unitMarchMovementSpeed = oriLancerMarchMovementSpeed * speedRatio;
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.Assault);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
         }
 
-        /// <summary>
-        /// 从assaultHives获取hive信息，存储在字典中方便调用
-        /// </summary>
-        /// <param name="time"></param>
+        internal static void SetFleetsEnabled(bool enabled)
+        {
+            var fleets = GameMain.mainPlayer?.mecha?.spaceCombatModule?.moduleFleets;
+            if (fleets == null) return;
+            for (int i = 0; i < fleets.Length; i++)
+                if (fleets[i].protoId != DropletFleetPatchers.fleetConfigId1 && fleets[i].protoId != DropletFleetPatchers.fleetConfigId2)
+                    fleets[i].fleetEnabled = enabled;
+        }
+
         public static void PostLogicTick(long time)
         {
             bool removeAll = assaultHives != null && assaultHives.Count > 0;
@@ -174,8 +161,7 @@ namespace DSP_Battle
             }
             if (removeAll)
             {
-                if(!MP.clientBlocker) // 客机只能等待主机的入侵结束信号，才能执行入侵结束逻辑
-                    OnAssaultEnd();
+                OnAssaultEnd();
             }
         }
 
@@ -288,8 +274,7 @@ namespace DSP_Battle
 
         public static void InitNewAssault(int starIndex = -1)
         {
-            if (MP.clientBlocker) // 多人模式客户端不允许产生新的进攻
-                return;
+            if (MP.IsClient) return;
             // 如果starIndex 为负 根据能量水平 选择一个恒星系
             if (starIndex < 0)
             {
@@ -398,7 +383,6 @@ namespace DSP_Battle
             Configs.wavePerStar[starIndex]++;
             //Utils.Log($"Initing new void invasion in star index {starIndex}.");
             UIAssaultAlert.tipRefreshCounter = UIAssaultAlert.tipRefreshCounterResetValue;
-            MP.Sync(EDataType.CallOnAssaultInited);
         }
 
         public static void InitModifiers(int waveCountTotal, int waveCountCur)
@@ -473,35 +457,13 @@ namespace DSP_Battle
 
         public static void OnAssaultEnd()
         {
-            MP.Sync(EDataType.CallOnAssaultEndSettleStart);
+            if (MP.IsClient) return;
             assaultActive = false;
             modifierEnabled = false;
 
-            // 返还modifier压制的伤害加成
-            if (modifier[6] < 0)
-                GameMain.data.history.kineticDamageScale -= modifier[6] * 1.0f / 100f;
-            if (modifier[7] < 0)
-                GameMain.data.history.energyDamageScale -= modifier[7] * 1.0f / 100f;
-            if (modifier[8] < 0)
-                GameMain.data.history.blastDamageScale -= modifier[8] * 1.0f / 100f;
-            if (modifier[9] < 0)
-                GameMain.data.history.magneticDamageScale -= modifier[9] * 1.0f / 100f;
+            Bonuses.Apply();
             // modifier 10 取消禁止太空舰队作战
-            if (modifier[10] != 0)
-            {
-                CombatModuleComponent spaceModule = GameMain.mainPlayer?.mecha?.spaceCombatModule;
-                if (spaceModule != null)
-                {
-                    ModuleFleet[] fleets = spaceModule.moduleFleets;
-                    for (int i = 0; i < fleets.Length; i++)
-                    {
-                        if (fleets[i].protoId != DropletFleetPatchers.fleetConfigId1 && fleets[i].protoId != DropletFleetPatchers.fleetConfigId2)
-                        {
-                            fleets[i].fleetEnabled = true;
-                        }
-                    }
-                }
-            }
+            if (modifier[10] != 0) SetFleetsEnabled(true);
             // 返还modifier 13 在ClearDataArray里，因为Init的时候也要调用
 
             int totalKill = 0;
@@ -522,6 +484,7 @@ namespace DSP_Battle
             if(rewardFactor > 1)
                 rewardFactor = 1;
             int realReward = GiveReward(rewardFactor);
+            byte bonus = 0;
             string message = "";
             message += string.Format("虚空入侵结束提示".Translate(), totalKill, totalAssault, realReward);
             if(isSuper)
@@ -530,6 +493,7 @@ namespace DSP_Battle
                 {
                     if(EventSystem.recorder.modifier != null)
                         EventSystem.recorder.modifier[4] += 50;
+                    bonus = 1;
                     message += "\n\n" + "虚空入侵结束提示元驱动解译".Translate();
                 }
                 else if (EventSystem.recorder == null || EventSystem.recorder.protoId == 0)
@@ -552,11 +516,13 @@ namespace DSP_Battle
                     {
                         EventSystem.TransferTo(9998);
                     }
+                    bonus = 2;
                     message += "\n\n" + "虚空入侵结束提示元驱动发现".Translate();
                 }
             }
             UIDialogPatch.ShowUIDialog("虚空入侵结束".Translate(), message);
 
+            MP.Send("settlement", w => { w.Write(totalKill); w.Write(totalAssault); w.Write(realReward); w.Write(bonus); });
             assaultHives.Clear();
             ClearDataArrays();
             Configs.combatState = 0;
@@ -726,7 +692,7 @@ namespace DSP_Battle
                         enemyData.stateFlags = 0;
                         enemyData.pos = ptr.pos;
                         enemyData.rot = ptr.rot;
-                        GameMain.spaceSector.AddEnemyDataWithComponents(ref enemyData, hive, 1, false);
+                        AddEnemyDataWithComponents(GameMain.spaceSector, ref enemyData, hive, 1, false);
                     }
                     hive.isEmpty = false;
                 }
@@ -776,7 +742,7 @@ namespace DSP_Battle
                     enemyData.stateFlags = 0;
                     enemyData.pos = ptr.pos;
                     enemyData.rot = ptr.rot;
-                    GameMain.spaceSector.AddEnemyDataWithComponents(ref enemyData, hive, 1, false);
+                    AddEnemyDataWithComponents(GameMain.spaceSector, ref enemyData, hive, 1, false);
                 }
                 hive.isEmpty = false; // 靠这个才能让他可在星图界面选中、显示轨道，可以显示左上角预警
             }
@@ -841,7 +807,7 @@ namespace DSP_Battle
             {
                 if (__instance.expf != 0 || __instance.expp != 0 || __instance.level != 100)
                 {
-                    __instance.level = 30;
+                    __instance.level = 100;
                     __instance.expf = 0;
                     __instance.expp = 0;
                     __instance.expl = EvolveData.LevelCummulativeExp(100);
@@ -877,6 +843,7 @@ namespace DSP_Battle
 
         public static void TryEnableVoidInvasion()
         {
+            if (MP.IsClient) return;
             UIMessageBox.Show("开启虚空入侵".Translate(), "虚空入侵提示".Translate(),
             "否".Translate(), "是".Translate(), 1, new UIMessageBox.Response(RegretEnable), new UIMessageBox.Response(() =>
             {
@@ -891,6 +858,7 @@ namespace DSP_Battle
 
         public static void AskEnableVoidInvasion()
         {
+            if (MP.IsClient) return;
             if (Configs.enableVoidInvasionUpdate)
             {
                 UIMessageBox.Show("开启虚空入侵".Translate(), "虚空入侵版本更新提示".Translate(),
@@ -940,6 +908,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(CombatStat), "TickSkillLogic")]
         public static void HpRecoverBuff(ref CombatStat __instance)
         {
+            if (MP.IsClient) return;
             if(CheckHiveHasModifier(__instance.originAstroId) && modifierEnabled && modifier[12] > 0)
             {
                 __instance.hp += modifier[12] * 100 / 60;
@@ -972,6 +941,7 @@ namespace DSP_Battle
                 }
                 timeChangedByRelic = r.ReadBoolean();
             }
+            assaultActive = assaultHives.Count > 0;
             UIEscMenuPatch.Init();
             if (Configs.versionWhenImporting < 30240703)
             {
@@ -1014,6 +984,7 @@ namespace DSP_Battle
 
         public static EnemyDFHiveSystem TryCreateNewHiveAndCore(int starIndex)
         {
+            if (MP.IsClient) return null;
             //EnemyDFHiveSystem hive = TryCreateNewHive(GameMain.galaxy.StarById(starIndex + 1));
             EnemyDFHiveSystem hive = GameMain.spaceSector.TryCreateNewHive(GameMain.galaxy.StarById(starIndex + 1));
             if (hive != null)
@@ -1040,7 +1011,7 @@ namespace DSP_Battle
                     enemyData.stateFlags = 0;
                     enemyData.pos = ptr.pos;
                     enemyData.rot = ptr.rot;
-                    GameMain.spaceSector.AddEnemyDataWithComponents(ref enemyData, hive, 1, false);
+                    AddEnemyDataWithComponents(GameMain.spaceSector, ref enemyData, hive, 1, false);
                 }
                 hive.isEmpty = false; // 靠这个才能让他可在星图界面选中、显示轨道，可以显示左上角预警
             }

@@ -1,26 +1,18 @@
 ﻿using HarmonyLib;
-using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
-using xiaoye97;
-using static System.Collections.Specialized.BitVector32;
-using static UnityEngine.EventSystems.EventTrigger;
 
 namespace DSP_Battle
 {
     public class PlanetBombing
     {
-        // 存档内容
-        public static bool isPurgeBombing;
-        public static int purgeBombingTime;
-        public static int purgeCoolDown;
-        public static bool isGuideBombing;
-        public static int guideBombingTime;
-        public static int guideCoolDown;
+        // 存档内容（映射到当前所在星球的状态，实际状态按 planetId 隔离存放在 BombSync）
+        public static bool isPurgeBombing { get { return BombSync.LocalState.isPurgeBombing; } set { BombSync.LocalState.isPurgeBombing = value; } }
+        public static int purgeBombingTime { get { return BombSync.LocalState.purgeBombingTime; } set { BombSync.LocalState.purgeBombingTime = value; } }
+        public static int purgeCoolDown { get { return BombSync.LocalState.purgeCoolDown; } set { BombSync.LocalState.purgeCoolDown = value; } }
+        public static bool isGuideBombing { get { return BombSync.LocalState.isGuideBombing; } set { BombSync.LocalState.isGuideBombing = value; } }
+        public static int guideBombingTime { get { return BombSync.LocalState.guideBombingTime; } set { BombSync.LocalState.guideBombingTime = value; } }
+        public static int guideCoolDown { get { return BombSync.LocalState.guideCoolDown; } set { BombSync.LocalState.guideCoolDown = value; } }
 
         
         // 不存档
@@ -46,22 +38,24 @@ namespace DSP_Battle
         public static bool LastFrameLocalPlanetNotNull = false;
 
         public static bool purgeReady { get { return purgeCoolDown <= 0 && !isPurgeBombing; } }
+        internal static bool purgeReadyFor(BombSync.PlanetState state)
+        {
+            return state != null && state.purgeCoolDown <= 0 && !state.isPurgeBombing;
+        }
         public static bool guideReady { get { return guideCoolDown <= 0; } }
 
         public static int bombItemId = 1606;
 
+        private static Vector3 GetVertical(Vector3 direction) => direction.x == 0
+            ? Vector3.right : new Vector3(-direction.z / direction.x, 0, 1).normalized;
+
         public static void InitWhenLoad()
         {
-            isPurgeBombing = false;
-            isGuideBombing = false;
-            purgeBombingTime = 0;
-            guideBombingTime = 0;
-            purgeCoolDown = 0;
-            guideCoolDown = 0;
+            BombSync.Reset();
             fireWorkCountDown = 0;
             haveGotNewYearGift = false;
-            if (MoreMegaStructure.MoreMegaStructure.GenesisCompatibility)
-                bombItemId = 7613;
+            LastFrameLocalPlanetNotNull = false;
+            bombItemId = src.Compat.CompatManager.BombItemId;
         }
 
 
@@ -69,151 +63,59 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void Update()
         {
-            if (GameMain.localPlanet != null)
-            {
-                DateTime now = DateTime.Now;
-                if (now.Month == 12 && now.Day == 31 && now.Hour == 23 && now.Minute == 59 && now.Second >= 58 || now.Month == 1 && now.Day == 1 && now.Hour == 0 && now.Minute == 0 && now.Second <= 59) // 跨年瞬间给礼物
-                {
-                    fireWorkCountDown = 599;
-                    if (!haveGotNewYearGift)
-                    {
-                        haveGotNewYearGift = true;
-                        SkillPoints.totalPoints += 100;
-                        UIDialogPatch.ShowUIDialog("新年快乐标题".Translate(), "新年礼物内容".Translate());
-                    }
-                }
-                else if (!LastFrameLocalPlanetNotNull && DateTime.Today.Month == 12 && DateTime.Today.Day == 31 || !LastFrameLocalPlanetNotNull && DateTime.Today.Month == 1 && DateTime.Today.Day == 1) // 1号踏入星球会触发
-                {
-                    fireWorkCountDown = 900; // 倒数5秒后烟花
-                }
-
-                LastFrameLocalPlanetNotNull = true;
-            }
-            if(GameMain.localPlanet == null)
-            {
-                fireWorkCountDown = 0;
-                LastFrameLocalPlanetNotNull = false;
-            }
-
-
-            if (isPurgeBombing)
-            {
-                purgeBombingTime++;
-                if (purgeBombingTime >= 0)
-                {
-                    if (purgeBombingTime > maxPurgeBombingTime)
-                    {
-                        isPurgeBombing = false;
-                    }
-                    int bombFactor = 2;
-                    float bombingPhase = purgeBombingTime * 1.0f /(maxPurgeBombingTime * (1f-flyPurgeWaveDelayRatio));
-                    float timeToEquator = Mathf.Abs(bombingPhase - 0.5f);
-                    bombFactor = (int)((0.5f - timeToEquator) * 12) + 4;
-                    if (bombingPhase <= 1)
-                    {
-                        for (int i = 0; i < bombFactor; i++)
-                        {
-                            PurgeBombCircular(bombingPhase);
-                        }
-                    }
-                    // 低空轰炸（对飞行单位）
-                    bombingPhase = (purgeBombingTime * 1.0f - maxPurgeBombingTime * flyPurgeWaveDelayRatio) / (maxPurgeBombingTime * (1f - flyPurgeWaveDelayRatio)); 
-                    timeToEquator = Mathf.Abs(bombingPhase - 0.5f);
-                    bombFactor = (int)((0.5f - timeToEquator) * 12) + 4;
-                    if (bombingPhase >= 0)
-                    {
-                        for (int i = 0; i < bombFactor; i++)
-                        {
-                            PurgeBombCircular(bombingPhase, flyPurgeHeight);
-                        }
-                    }
-                    for (int i = 0; i < 3; i++)
-                        GuideBomb(false); // 同时还会稀疏地轰炸全星球
-                }
-                else // 处在倒计时阶段
-                {
-                    if(purgeBombingTime == - 60)
-                        UIRealtimeTip.Popup("<color=#ff2020><size=50>1</size></color>".Translate());
-                    else if (purgeBombingTime == -120)
-                        UIRealtimeTip.Popup("<color=#ff2020><size=50>2</size></color>".Translate());
-                    else if (purgeBombingTime == -180)
-                        UIRealtimeTip.Popup("<color=#ff2020><size=50>3</size></color>".Translate());
-                }
-            }
-            if(isGuideBombing)
-            {
-                guideBombingTime++;
-                // 描述了范围逐渐增大，轰炸数目逐渐增大
-                float range = 10 + 1.0f * guideBombingTime / 8;
-                if (range > 80)
-                    range = 80;
-                float strength = 3f * range * range / 6400;
-                int realFactor = (int)strength;
-                float over = strength - (int)strength;
-                if (Utils.RandDouble() < over)
-                    realFactor++;
-                for (int i = 0; i < realFactor; i++)
-                {
-                    GuideBomb(true, 3, range);
-                }
-                long energyConsumption = 0;
-                int timeTillMax1 = guideBombingTime > energyCapCoeffGrowTime ? guideBombingTime : energyCapCoeffGrowTime; 
-                float maxEnergyCapCoefficient = (0.01f + (0.04f * timeTillMax1/ energyCapCoeffGrowTime)) / 60f; // 每秒消耗1%最大能量，逐渐增加直至1分钟时每秒消耗5%最大能量
-                energyConsumption += (long)(maxEnergyCapCoefficient * GameMain.mainPlayer.mecha.coreEnergyCap);
-                // 然后消耗随时间增加的固定能量
-                float tSecond = 1.0f * guideBombingTime / 60;
-                energyConsumption += (long)(a * tSecond * tSecond + b * tSecond + guideBasicEnergyComsumption);
-
-                GameMain.mainPlayer.mecha.coreEnergy -= energyConsumption;
-                GameMain.mainPlayer.mecha.MarkEnergyChange(22, -energyConsumption);
-                if(GameMain.mainPlayer.mecha.coreEnergy <= GameMain.mainPlayer.mecha.coreEnergyCap * 0.1) // 如果少于10%能量，则停止
-                {
-                    StopGuideBombing();
-                    if (GameMain.mainPlayer.mecha.coreEnergy < 0)
-                        GameMain.mainPlayer.mecha.coreEnergy = 0;
-                }
-            }
-            if (fireWorkCountDown > 0 && fireWorkCountDown <= 600)
-                FireworkTest();
-
-            if (purgeCoolDown > 0)
-                purgeCoolDown--;
-            if (guideCoolDown > 0)
-                guideCoolDown--;
-            if(fireWorkCountDown > 0)
-                fireWorkCountDown--;
+            BombSync.Tick();
         }
 
 
         public static void LaunchPurgeBombing()
         {
+            int planetId = BombSync.LocalPlanetId();
+            if (planetId <= 0) return;
+            if (MP.Active && MP.IsClient)
+            {
+                BombSync.ClientRequestPurgeStart(planetId);
+                return;
+            }
             UIRealtimeTip.Popup("启动行星清洗警告".Translate());
-            isPurgeBombing = true;
-            purgeBombingTime = -240;
-            purgeCoolDown = purgeMaxCD;
+            BombSync.StartLocalPurge(planetId);
         }
 
         public static void LaunchGuideBombing()
         {
-            if (!isGuideBombing)
+            int planetId = BombSync.LocalPlanetId();
+            if (planetId <= 0) return;
+            if (MP.Active && MP.IsClient)
+            {
+                BombSync.ClientRequestGuideToggle(planetId);
+                return;
+            }
+            BombSync.PlanetState state = BombSync.GetState(planetId);
+            if (!state.isGuideBombing)
             {
                 UIRealtimeTip.Popup("启动太阳轰炸警告".Translate());
-                isGuideBombing = true;
-                guideBombingTime = 0;
-                guideCoolDown = 0;
+                BombSync.StartLocalGuide(planetId);
             }
             else
             {
                 StopGuideBombing();
             }
-
         }
-       
+
         public static void StopGuideBombing()
         {
-            isGuideBombing = false;
-            guideBombingTime = 0;
-            guideCoolDown = guideMaxCD;
+            int planetId = BombSync.LocalPlanetId();
+            if (MP.Active && MP.IsClient)
+            {
+                BombSync.ClientRequestGuideToggle(planetId);
+                return;
+            }
+            if (planetId <= 0) return;
+            BombSync.PlanetState state = BombSync.GetState(planetId);
+            if (!state.isGuideBombing) return;
+            state.isGuideBombing = false;
+            state.guideBombingTime = 0;
+            state.guideCoolDown = guideMaxCD;
+            state.guideOwner = 0;
             UIRealtimeTip.Popup("太阳轰炸已终止".Translate());
         }
 
@@ -222,51 +124,91 @@ namespace DSP_Battle
         /// </summary>
         public static void PurgeBombCircular(float latitudeRatio, float height = 0)
         {
-            if (GameMain.localPlanet == null)
+            int planetId = BombSync.LocalPlanetId();
+            if (planetId <= 0)
             {
-                isPurgeBombing = false;
+                if (isPurgeBombing)
+                {
+                    isPurgeBombing = false;
+                    BombSync.LocalState.purgeOwner = 0;
+                }
                 return;
             }
-            Vector3 toCenterDir = GameMain.mainPlayer.uPosition - GameMain.localPlanet.uPosition;
+            if (!GeneratePurgeTarget(planetId, latitudeRatio, height, out Vector3 targetLPos)) return;
+            SpawnCannonade(planetId, targetLPos, true, false);
+        }
 
-            float planetRadius = GameMain.galaxy.astrosData[GameMain.localPlanet.astroId].uRadius;
+        internal static bool GeneratePurgeTarget(int planetId, float latitudeRatio, float height, out Vector3 targetLPos)
+        {
+            targetLPos = default;
+            if (GameMain.galaxy == null || planetId <= 0 || planetId >= GameMain.galaxy.astrosData.Length) return false;
+            float planetRadius = GameMain.galaxy.astrosData[planetId].uRadius;
+            if (planetRadius <= 0f) return false;
+            Vector3 target = Quaternion.AngleAxis(latitudeRatio * 180 + ((float)Utils.RandDouble() - 0.5f) * 15, new Vector3(1, 0, 0)) * new Vector3(0, 1, 0);
+            target = Quaternion.AngleAxis((float)Utils.RandDouble() * 360, new Vector3(0, 1, 0)) * target;
+            targetLPos = target.normalized * (planetRadius + height);
+            return true;
+        }
 
-            Vector3 targetLPos = Quaternion.AngleAxis(latitudeRatio * 180 + ((float)Utils.RandDouble() - 0.5f) * 15, new Vector3(1, 0, 0)) * new Vector3(0, 1, 0);
-            targetLPos = Quaternion.AngleAxis((float)Utils.RandDouble() * 360, new Vector3(0, 1, 0)) * targetLPos;
-            //if(Utils.RandDouble() < 0.4f)
-            //    targetLPos = targetLPos.normalized * (planetRadius + 15); // 有40概率往低空打
-            //else
-                targetLPos = targetLPos.normalized * (planetRadius + height);
+        internal static bool GenerateGuideTarget(int planetId, bool followMecha, float minRange, float maxRange, out Vector3 targetLPos, Vector3 center = default)
+        {
+            targetLPos = default;
+            if (GameMain.galaxy == null || planetId <= 0 || planetId >= GameMain.galaxy.astrosData.Length) return false;
+            AstroData astro = GameMain.galaxy.astrosData[planetId];
+            float planetRadius = astro.uRadius;
+            if (planetRadius <= 0f) return false;
+            if (followMecha)
+            {
+                if (center == Vector3.zero) center = GameMain.mainPlayer.position;
+                Vector3 tangent = Quaternion.AngleAxis((float)Utils.RandDouble() * 360, center) * GetVertical(center);
+                float distance = minRange + (float)Utils.RandDouble() * (maxRange - minRange) * center.magnitude / planetRadius;
+                targetLPos = (center + tangent * distance).normalized * planetRadius;
+            }
+            else // 全行星随机轰炸
+            {
+                targetLPos = Utils.RandPosDelta().normalized * planetRadius;
+            }
+            return true;
+        }
 
+        private static Vector3 GetCasterLocalPos(int planetId, Vector3 targetLPos)
+        {
+            if (GameMain.localPlanet != null && GameMain.localPlanet.id == planetId &&
+                GameMain.mainPlayer != null && GameMain.mainPlayer.mecha != null)
+            {
+                return GameMain.mainPlayer.mecha.skillCastLeftL;
+            }
+            float radius = targetLPos.magnitude;
+            if (radius <= 0.001f) return Vector3.up * 20f;
+            return targetLPos / radius * (radius + 30f);
+        }
 
+        internal static void SpawnCannonade(int planetId, Vector3 targetLPos, bool purgeScale, bool visualOnly, ushort owner = 0)
+        {
+            if (MP.IsClient && !visualOnly) return;
+            if (GameMain.spaceSector == null) return;
+            if (GameMain.galaxy == null || planetId <= 0 || planetId >= GameMain.galaxy.astrosData.Length) return;
             ItemProto itemProto = LDB.items.Select(bombItemId);
             ref SkillSystem skillSystem = ref GameMain.spaceSector.skillSystem;
-            PrefabDesc pdesc = LDB.items.Select(3003).prefabDesc;
-            int astroId = GameMain.localPlanet.astroId;
             ref LocalCannonade ptr = ref skillSystem.mechaLocalCannonades.Add();
-            ptr.astroId = astroId;
+            ptr.astroId = planetId;
             ptr.hitIndex = ((itemProto == null) ? 18 : itemProto.prefabDesc.AmmoHitIndex);
             ptr.minorHitIndex = 17;
             ptr.caster.type = ETargetType.Player;
-            ptr.caster.id = 1;
+            ptr.caster.id = owner == 0 ? 1 : owner;
             ptr.targetPos = targetLPos;
-            ptr.distance = (ptr.targetPos - GameMain.mainPlayer.mecha.skillCastLeftL).magnitude;
+            ptr.distance = (ptr.targetPos - GetCasterLocalPos(planetId, targetLPos)).magnitude;
             ptr.speed = 8f;
-            ptr.damage = 150000;
-            ptr.blastRadius0 = ((itemProto == null) ? SkillSystem.localCannonadeBlastRadius0 : itemProto.prefabDesc.AmmoBlastRadius0) * 1.2f;
-            ptr.blastRadius1 = ((itemProto == null) ? SkillSystem.localCannonadeBlastRadius1 : itemProto.prefabDesc.AmmoBlastRadius1) * 1.2f;
-            ptr.blastFalloff = ((itemProto == null) ? SkillSystem.localCannonadeBlastFalloff : itemProto.prefabDesc.AmmoBlastFalloff) * 1.2f;
-            ptr.mask = (ETargetTypeMask.Vegetable | ETargetTypeMask.Enemy);
+            ptr.damage = visualOnly ? 0 : 150000;
+            float radiusScale = purgeScale ? 1.2f : 1f;
+            ptr.blastRadius0 = ((itemProto == null) ? SkillSystem.localCannonadeBlastRadius0 : itemProto.prefabDesc.AmmoBlastRadius0) * radiusScale;
+            ptr.blastRadius1 = ((itemProto == null) ? SkillSystem.localCannonadeBlastRadius1 : itemProto.prefabDesc.AmmoBlastRadius1) * radiusScale;
+            ptr.blastFalloff = ((itemProto == null) ? SkillSystem.localCannonadeBlastFalloff : itemProto.prefabDesc.AmmoBlastFalloff) * radiusScale;
+            ptr.mask = visualOnly ? 0 : ETargetTypeMask.Vegetable | ETargetTypeMask.Enemy;
             ptr.life = 3;
-            skillSystem.audio.AddPlayerAudio(314, 2.1f, GameMain.mainPlayer.uPosition);
+            if (GameMain.mainPlayer != null && GameMain.localPlanet != null && GameMain.localPlanet.id == planetId)
+                skillSystem.audio.AddPlayerAudio(314, 2.1f, GameMain.mainPlayer.uPosition);
         }
-
-
-
-
-
-
-
 
         /// <summary>
         /// 跟随身边的轰炸或者完全随机轰炸全星球
@@ -276,7 +218,8 @@ namespace DSP_Battle
         /// <param name="maxRange">轰炸机甲周围的范围的最大半径系数，轰炸中心将在二者之间</param>
         public static void GuideBomb(bool followMecha, float minRange = 3, float maxRange = 80)
         {
-            if (GameMain.localPlanet == null)
+            int planetId = BombSync.LocalPlanetId();
+            if (planetId <= 0)
             {
                 if (isGuideBombing)
                     StopGuideBombing();
@@ -284,54 +227,8 @@ namespace DSP_Battle
                 isGuideBombing = false;
                 return;
             }
-            Vector3 toCenterDir = GameMain.mainPlayer.uPosition - GameMain.localPlanet.uPosition;
-            Vector3 horizontalDir = MoreMegaStructure.Utils.GetVertical(toCenterDir);
-            horizontalDir = (Quaternion.AngleAxis((float)Utils.RandDouble() * 360, toCenterDir) * horizontalDir).normalized;
-
-            //if (toCenterDir.magnitude >= GameMain.galaxy.astrosData[GameMain.localPlanet.astroId].uRadius + 10)
-            //{
-            //    distance = 20 + (float)Utils.RandDouble() * 40;
-            //}
-            //else
-            float planetRadius = GameMain.galaxy.astrosData[GameMain.localPlanet.astroId].uRadius;
-
-
-            Vector3 targetLPos;
-            if (followMecha) // 轰炸机甲周围
-            {
-                float width = maxRange - minRange;
-                float distance = minRange + (float)Utils.RandDouble() * width * (float)(GameMain.mainPlayer.uPosition - GameMain.localPlanet.uPosition).magnitude / planetRadius;
-                VectorLF3 uEnd = horizontalDir * distance;
-                Vector3 targetUPos = (uEnd + GameMain.mainPlayer.uPosition - GameMain.localPlanet.uPosition).normalized * GameMain.galaxy.astrosData[GameMain.localPlanet.astroId].uRadius + GameMain.localPlanet.uPosition;
-
-
-                targetLPos = Quaternion.Inverse(GameMain.galaxy.astrosData[GameMain.localPlanet.astroId].uRot) * (targetUPos - (Vector3)GameMain.localPlanet.uPosition);
-            }
-            else // 全行星随机轰炸
-            {
-                targetLPos = Utils.RandPosDelta().normalized * planetRadius;
-            }
-
-            ItemProto itemProto = LDB.items.Select(bombItemId);
-            ref SkillSystem skillSystem = ref GameMain.spaceSector.skillSystem;
-            PrefabDesc pdesc = LDB.items.Select(3003).prefabDesc;
-            int astroId = GameMain.localPlanet.astroId;
-            ref LocalCannonade ptr = ref skillSystem.mechaLocalCannonades.Add();
-            ptr.astroId = astroId;
-            ptr.hitIndex = ((itemProto == null) ? 18 : itemProto.prefabDesc.AmmoHitIndex);
-            ptr.minorHitIndex = 17;
-            ptr.caster.type = ETargetType.Player;
-            ptr.caster.id = 1;
-            ptr.targetPos = targetLPos;
-            ptr.distance = (ptr.targetPos - GameMain.mainPlayer.mecha.skillCastLeftL).magnitude;
-            ptr.speed = 8f;
-            ptr.damage = 150000;
-            ptr.blastRadius0 = ((itemProto == null) ? SkillSystem.localCannonadeBlastRadius0 : itemProto.prefabDesc.AmmoBlastRadius0);
-            ptr.blastRadius1 = ((itemProto == null) ? SkillSystem.localCannonadeBlastRadius1 : itemProto.prefabDesc.AmmoBlastRadius1);
-            ptr.blastFalloff = ((itemProto == null) ? SkillSystem.localCannonadeBlastFalloff : itemProto.prefabDesc.AmmoBlastFalloff);
-            ptr.mask = (ETargetTypeMask.Vegetable | ETargetTypeMask.Enemy);
-            ptr.life = 3;
-            skillSystem.audio.AddPlayerAudio(314, 2.1f, GameMain.mainPlayer.uPosition);
+            if (!GenerateGuideTarget(planetId, followMecha, minRange, maxRange, out Vector3 targetLPos)) return;
+            SpawnCannonade(planetId, targetLPos, false, false);
         }
 
         public static void FireworkTest(bool followMecha = true, float minRange = 0, float maxRange = 30)
@@ -354,7 +251,7 @@ namespace DSP_Battle
                 return;
             }
             Vector3 toCenterDir = GameMain.mainPlayer.uPosition - GameMain.localPlanet.uPosition;
-            Vector3 horizontalDir = MoreMegaStructure.Utils.GetVertical(toCenterDir);
+            Vector3 horizontalDir = GetVertical(toCenterDir);
             horizontalDir = (Quaternion.AngleAxis((float)Utils.RandDouble() * 360, toCenterDir) * horizontalDir).normalized;
 
             //if (toCenterDir.magnitude >= GameMain.galaxy.astrosData[GameMain.localPlanet.astroId].uRadius + 10)
@@ -428,7 +325,7 @@ namespace DSP_Battle
             ptr3.uRot = GameMain.mainPlayer.uRotation;
 
             Vector3 toCenterDir = GameMain.mainPlayer.uPosition - GameMain.localPlanet.uPosition;
-            Vector3 horizontalDir = MoreMegaStructure.Utils.GetVertical(toCenterDir);
+            Vector3 horizontalDir = GetVertical(toCenterDir);
             horizontalDir = (Quaternion.AngleAxis((float)Utils.RandDouble() * 360, toCenterDir) * horizontalDir).normalized;
 
             float velocity;
@@ -467,7 +364,6 @@ namespace DSP_Battle
             PlanetFactory factory = GameMain.localPlanet?.factory;
             if(factory == null) return;
             int num = 0;
-            float num2 = float.MaxValue;
             VectorLF3 playerSkillTargetU = skillSystem.playerSkillTargetU;
             AstroData[] galaxyAstros = sector.galaxyAstros;
             if (factory != null)
@@ -535,9 +431,6 @@ namespace DSP_Battle
             //}
         }
 
-
-
-
         [HarmonyPostfix]
         [HarmonyPatch(typeof(SkillSystem), "GetObjectUPose")]
         public static void GetObjectUPosePostPatch(ref SkillSystem __instance, ref SkillTarget obj, ref VectorLF3 upos, ref Quaternion urot, ref bool __result)
@@ -598,12 +491,18 @@ namespace DSP_Battle
 
         public static void Export(BinaryWriter w)
         {
-            w.Write(isPurgeBombing ? 1 : 0);
-            w.Write(purgeBombingTime);
-            w.Write(purgeCoolDown);
-            w.Write(isGuideBombing ? 1 : 0);
-            w.Write(guideBombingTime);
-            w.Write(guideCoolDown);
+            BombSync.PlanetState state = BombSync.LocalState;
+            w.Write(state.isPurgeBombing ? 1 : 0);
+            w.Write(state.purgeBombingTime);
+            w.Write(state.purgeCoolDown);
+            w.Write(state.isGuideBombing ? 1 : 0);
+            w.Write(state.guideBombingTime);
+            w.Write(state.guideCoolDown);
+        }
+
+        public static void ExportTail(BinaryWriter w)
+        {
+            BombSync.WriteSaveTail(w);
         }
 
         public static void Import(BinaryReader r)
@@ -612,13 +511,19 @@ namespace DSP_Battle
             UIPlanetBombing.InitAll();
             if(Configs.versionWhenImporting >= 30241126)
             {
-                isPurgeBombing = r.ReadInt32() > 0;
-                purgeBombingTime = r.ReadInt32();
-                purgeCoolDown = r.ReadInt32();
-                isGuideBombing = r.ReadInt32() > 0;
-                guideBombingTime = r.ReadInt32();
-                guideCoolDown = r.ReadInt32();
+                bool isPurge = r.ReadInt32() > 0;
+                int purgeTime = r.ReadInt32();
+                int purgeCd = r.ReadInt32();
+                bool isGuide = r.ReadInt32() > 0;
+                int guideTime = r.ReadInt32();
+                int guideCd = r.ReadInt32();
+                BombSync.SetLegacyState(isPurge, purgeTime, purgeCd, isGuide, guideTime, guideCd);
             }
+        }
+
+        public static void ImportTail(BinaryReader r)
+        {
+            BombSync.ReadSaveTail(r);
         }
 
         public static void IntoOtherSave()

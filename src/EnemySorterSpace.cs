@@ -1,10 +1,4 @@
-﻿using System;
-using System.Collections;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using UnityEngine;
+﻿using System.Collections.Generic;
 
 namespace DSP_Battle
 {
@@ -12,6 +6,8 @@ namespace DSP_Battle
     {
         public static int enemyPoolMaxLen = 50; // 敌人池子最大长度 
 
+        internal DropletSync.Fleet Remote;
+        private StarData Star => Remote == null ? GameMain.localStar : Remote.Star;
         public int starIndex; // 机甲所在星系
         public EEnemySearchMode searchMode;
         public int sortInterval; // 每多少帧重新寻敌
@@ -32,8 +28,8 @@ namespace DSP_Battle
             sortedPool = new List<SpaceEnemySortInfo>();
             sortedPoolNear = new List<SpaceEnemySortInfo>();
 
-            if (GameMain.localStar != null)
-                this.starIndex = GameMain.localStar.index;
+            if (Star != null)
+                this.starIndex = Star.index;
         }
 
         public void GameTick(long time, bool CheckPoolPreFrame)
@@ -44,8 +40,8 @@ namespace DSP_Battle
             }
             else if (searchMode == EEnemySearchMode.NearMechaCurStar)
             {
-                if (GameMain.localStar != null)
-                    starIndex = GameMain.localStar.index;
+                if (Star != null)
+                    starIndex = Star.index;
                 else
                 {
                     starIndex = -1;
@@ -73,15 +69,14 @@ namespace DSP_Battle
                     EnemyData[] enemyPool = sector.enemyPool;
                     int enemyCursor = sector.enemyCursor;
                     EnemyDFHiveSystem[] dfHivesByAstro = sector.dfHivesByAstro;
-                    Vector3 currentUPos = GameMain.mainPlayer.uPosition;
-                    Vector3 mechaUPos = GameMain.mainPlayer.uPosition;
+                    VectorLF3 mechaUPos = Remote?.Position ?? GameMain.mainPlayer.uPosition;
                     float defaultCheckDistance = 60000f * 60000f;
 
                     VectorLF3 zero = VectorLF3.zero;
                     for (int m = 0; m < enemyCursor; m++)
                     {
                         ref EnemyData ptr = ref enemyPool[m];
-                        if (ptr.id != 0 && (ptr.dfRelayId == 0 || (bool)GameMain.data.mainPlayer?.mecha?.spaceCombatModule?.attackRelay))
+                        if (ptr.id != 0 && (ptr.dfRelayId == 0 || (Remote?.AttackRelay ?? GameMain.mainPlayer.mecha.spaceCombatModule.attackRelay)))
                         {
                             if (ptr.dfTinderId != 0) // 水滴不攻击火种
                             {
@@ -89,7 +84,7 @@ namespace DSP_Battle
                             }
                             else
                             {
-                                if (GameMain.localStar == null)
+                                if (Star == null)
                                     continue;
                                 int byAstroIndex = ptr.originAstroId - 1000000;
                                 EnemyDFHiveSystem enemyDFHiveSystem = dfHivesByAstro[byAstroIndex];

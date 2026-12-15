@@ -1,71 +1,301 @@
-﻿using System;
+using DSPCore;
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using static DSP_Battle.DspBattlePlugin;
 
 namespace DSP_Battle
 {
-    // 所有需要同步数值的方法调用MP.Sync(type填写需要同步的类型)。实际处理在PacketHandler对此方法的PostPatch中根据type不同而进行不同的数据发送处理。
-    public class MP
+    internal static class MP
     {
-        public static bool clientBlocker = false;
-        public static bool NebulaEnabled = false;
+        private const string Prefix = GUID + ".mp1.";
+        private const string Snapshot = "snapshot";
+        private static readonly Dictionary<ushort, long> requests = new Dictionary<ushort, long>();
+        private static readonly Dictionary<ushort, long> snapshotTicks = new Dictionary<ushort, long>();
+        private static readonly Dictionary<string, long> received = new Dictionary<string, long>();
+        private static readonly List<Section> sections = new List<Section>();
+        private static long room, sequence, baseline;
+        private static byte[] pending;
+        private static bool ready, loading, clientSession, lobby;
+        private static ushort assignedId;
+        internal static ushort LocalPlayerId => assignedId != 0 ? assignedId : Multiplayer.Session.LocalPlayerId;
+        private static int refreshIn;
+        internal static bool Active => Multiplayer.IsMultiplayerActive;
+        internal static bool IsClient => Multiplayer.IsClient;
+        internal static bool IsHost => Multiplayer.IsHost;
+        internal static bool Ready => !loading && !DSPGame.IsMenuDemo && GameMain.isRunning && (!IsClient || ready);
 
-        public static bool Sync(EDataType type)
+        private sealed class Section
         {
-            return true;
+            internal string Name;
+            internal Action<BinaryWriter> Write;
+            internal Action<BinaryReader> Read;
+            internal byte[] Last;
         }
 
-        public static bool Sync(EDataType type, int[] values)
+        internal static void Register(ModContext mod)
         {
-            return true;
+            string protocol = FormattableString.Invariant($"{Configs.versionString}/1/{voidInvasionMaxFrequency.Value}/{fastStart.Value}/{invasionActiveByDefault.Value}/{newYearFirework.Value}");
+            mod.RegisterModSync(protocol, WriteJoin, ReadJoin, (host, local) => host == local);
+            Multiplayer.OnSessionChanged(session =>
+            {
+                if (session.IsActive)
+                {
+                    clientSession |= session.IsClient;
+                    if (session.LocalPlayerId != 0) assignedId = session.LocalPlayerId;
+                    if (session.IsHost) EnsureRoom();
+                    return;
+                }
+                if (!clientSession) BombSync.EndSession();
+                Reset(false);
+                if (!clientSession && GameMain.isRunning && GameMain.mainPlayer?.mecha != null) Bonuses.Adopt();
+                assignedId = 0;
+                lobby = false;
+                if (clientSession)
+                {
+                    AssaultController.assaultHives.Clear();
+                    AssaultController.voidInvasionEnabled = AssaultController.assaultActive = false;
+                    AssaultController.modifierEnabled = StarCannonAutoFire.autoFireEnabled = false;
+                    EventSystem.recorder = null;
+                    EventSystem.tickFromLastRelic = 0;
+                    EventSystem.probabilityForNewEvent = 0;
+                    Relic.canSelectNewRelic = false;
+                    Relic.rollCount = Relic.resurrectCoinCount = Relic.trueDamageActive = 0;
+                    Array.Clear(Relic.modifierByEvent, 0, Relic.modifierByEvent.Length);
+                    for (int i = 0; i < Relic.alternateRelics.Length; i++) Relic.alternateRelics[i] = -1;
+                    Array.Clear(Relic.relics, 0, Relic.relics.Length);
+                    Relic.recordRelics.Clear();
+                    Array.Clear(SkillPoints.skillLevelL, 0, SkillPoints.skillLevelL.Length);
+                    Array.Clear(SkillPoints.skillLevelR, 0, SkillPoints.skillLevelR.Length);
+                    Rank.rank = Rank.exp = Rank.maxRankHistory = SkillPoints.totalPoints = 0;
+                    RelicFunctionPatcher.RefreshMegaStructures();
+                    RelicFunctionPatcher.RefreshCargoAccIncTable();
+                    Configs.combatState = 0;
+                    BombSync.Reset();
+                    RendererSphere.DestroyAll();
+                    WormholeRenderer.Reset();
+                    clientSession = false;
+                }
+            });
+            Multiplayer.OnPlayerLeft(player =>
+            {
+                snapshotTicks.Remove(player);
+                requests.Remove(player);
+                Transactions.PlayerLeft(player);
+                BombSync.PlayerLeft(player);
+                DropletSync.PlayerLeft(player);
+            });
+            Lifecycle.OnBeforeLoad(_ => loading = true);
+            Lifecycle.OnAfterLoad(() => loading = false);
+            Lifecycle.OnNewGame(() => loading = false);
+            RegisterRelay(Snapshot, 0, (_, player) =>
+            {
+                if (snapshotTicks.TryGetValue(player, out long last) && GameMain.gameTick - last < 60) return;
+                snapshotTicks[player] = GameMain.gameTick;
+                Send(Snapshot, w => { w.Write(player); WriteState(w); }, player);
+            });
+            RegisterPacket(Snapshot, reader =>
+            {
+                assignedId = reader.ReadUInt16();
+                ReadState(reader);
+                ready = true;
+                refreshIn = 0;
+            });
+            RegisterSection("assault", AssaultSync.Write, AssaultSync.Read);
+            RegisterSection("progress", ProgressSync.Write, ProgressSync.Read);
+            RegisterSection("relics", ProgressSync.WriteRelics, ProgressSync.ReadRelics);
+            RegisterSection("stars", ProgressSync.WriteStars, ProgressSync.ReadStars);
+            RegisterSection("event", ProgressSync.WriteEvent, ProgressSync.ReadEvent);
+            RegisterSection("bombs", BombSync.Write, BombSync.Read);
+            AssaultSync.Register();
+            Transactions.Register();
+            ProductionSync.Register();
+            BombSync.Register();
+            DropletSync.Register();
         }
-        public static void InitBlocker() // Postpatch将在多人模式启用
+
+        private static void RegisterSection(string name, Action<BinaryWriter> write, Action<BinaryReader> read)
         {
-            NebulaEnabled = false;
-            clientBlocker = false;
+            sections.Add(new Section { Name = name, Write = write, Read = read });
+            RegisterPacket(name, read);
         }
 
-    }
+        internal static void Reset(bool keepJoin)
+        {
+            if (!keepJoin || pending == null)
+            {
+                pending = null;
+                if (!IsHost || !lobby) room = 0;
+                baseline = 0;
+            }
+            ready = false;
+            refreshIn = 0;
+            sequence = 0;
+            received.Clear();
+            requests.Clear();
+            snapshotTicks.Clear();
+            foreach (var section in sections) section.Last = null;
+            Transactions.Reset();
+            ProductionSync.Reset();
+            DropletSync.Reset();
+            ProgressSync.Reset();
+        }
 
-    public enum EDataType
-    {
-        None = 0,
+        private static void EnsureRoom()
+        {
+            if (room == 0) room = BitConverter.ToInt64(Guid.NewGuid().ToByteArray(), 0);
+        }
 
-        All = 1,
-        Relic = 2,
-        RelicRecorded = 3,
-        RankFull = 5,
-        RankRelatedInfo = 6,
-        StarLumin = 7,
-        ProtoPrefabDesc = 8,
-        AssaultData = 9,
-        SpaceSector = 10,
-        SpaceSectorAndAssaultData = 11,
+        private static void WriteJoin(BinaryWriter w)
+        {
+            EnsureRoom();
+            w.Write(room);
+            w.Write(sequence);
+            // 房主仍在选星界面时只交换协议和房间号，等游戏开始后再发完整快照。
+            lobby = DSPGame.IsMenuDemo || !GameMain.isRunning || GameMain.data?.spaceSector == null
+                || GameMain.mainPlayer?.mecha == null || EventSystem.recorder == null || Configs.wavePerStar == null;
+            if (!lobby) WriteState(w);
+        }
 
+        private static void ReadJoin(BinaryReader r)
+        {
+            Reset(false);
+            clientSession = true;
+            room = r.ReadInt64();
+            baseline = r.ReadInt64();
+            pending = r.ReadBytes(checked((int)(r.BaseStream.Length - r.BaseStream.Position)));
+        }
 
-        AddRelic = 1021,
-        RemoveRelic = 1022,
-        RankExp = 1051,
-        RankLevel = 1052,
-        MechaInfo = 1080,
-        HistoryData = 1090,
-        HistoryDataDamage = 1091,
-        HistoryDataMine = 1092,
-        HistoryCallRefreshCargoTab = 1093, // not used
-        HistoryDataDroneSpd = 1094,
-        SpaceSectorAndAssaultDataThenSettle = 1111,
+        private static void WriteState(BinaryWriter w)
+        {
+            foreach (var section in sections) section.Write(w);
+            DropletSync.Write(w);
+        }
 
+        private static void ReadState(BinaryReader r)
+        {
+            foreach (var section in sections) section.Read(r);
+            DropletSync.Read(r);
+        }
 
+        internal static void Tick(long tick)
+        {
+            if (!Active || loading || DSPGame.IsMenuDemo || !GameMain.isRunning || GameMain.data?.spaceSector == null
+                || GameMain.galaxy?.stars == null || GameMain.galaxy.starCount == 0 || GameMain.mainPlayer?.mecha == null
+                || GameMain.history == null || GameMain.data.dysonSpheres == null || EventSystem.recorder == null) return;
+            if (IsClient)
+            {
+                if (pending != null)
+                {
+                    if (pending.Length > 0) Multiplayer.Read(pending, ReadState);
+                    pending = null;
+                    refreshIn = 1;
+                }
+                // 载入星系期间忽略增量，首帧补取最新状态。未收到回包时继续重试。
+                if (refreshIn > 0 && --refreshIn == 0)
+                {
+                    refreshIn = 180;
+                    Request(Snapshot, _ => { });
+                }
+                if (!ready) return;
+                AssaultSync.Tick();
+                ProgressSync.RefreshLocalItems();
+            }
+            if (IsHost) lobby = false;
+            Transactions.Tick();
+            DropletSync.Tick();
+            if (IsHost && tick % 15 == 0) ProductionSync.Flush();
+            if (IsHost && tick % 30 == 0) Publish();
+        }
 
-        // Never in Packet. Only used in MP.Sync(here)
-        CallOnAddRelic = 9001,
-        CallOnRemoveRelic = 9002,
-        CallRankFull = 9003,
-        CallOnAssaultInited = 9004,
-        CallOnAssaultEndSettleStart = 9005, // AssaultEnd开始结算
-        CallOnLaunchAllVoidAssault = 9006,
-        CallOnAssaultStateSwitch = 9007,
+        internal static void Publish()
+        {
+            if (!IsHost || !Ready) return;
+            foreach (var section in sections)
+            {
+                byte[] data = Multiplayer.Write(section.Write);
+                if (section.Last != null && data.SequenceEqual(section.Last)) continue;
+                if (Send(section.Name, w => w.Write(data))) section.Last = data;
+            }
+        }
+
+        internal static bool Request(string name, Action<BinaryWriter> write)
+        {
+            return IsClient && (Ready || name == Snapshot) && Multiplayer.SendHostRelay(Prefix + name, w =>
+            {
+                w.Write(room);
+                w.Write(++sequence);
+                write(w);
+            });
+        }
+
+        internal static void RegisterRelay(string name, int maxBytes, Action<BinaryReader, ushort> handle)
+        {
+            Multiplayer.RegisterHostRelay(Prefix + name, GUID, (bytes, context) =>
+            {
+                ushort player = context.SenderPlayerId;
+                if (!IsHost || !Ready || context.IsLocalEcho || context.SenderIsHost || player == 0
+                    || bytes.Length < 16 || bytes.Length > 16 + maxBytes) return;
+                try
+                {
+                    Multiplayer.Read(bytes, r =>
+                    {
+                        if (r.ReadInt64() != room) return;
+                        long number = r.ReadInt64();
+                        requests.TryGetValue(player, out long last);
+                        if (number <= last) return;
+                        requests[player] = number;
+                        handle(r, player);
+                    });
+                }
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is FormatException)
+                {
+                    Diagnostics.Warn(GUID, name, ex.Message);
+                }
+            });
+        }
+
+        private static byte[] Encode(Action<BinaryWriter> write)
+        {
+            EnsureRoom();
+            return Multiplayer.Write(w => { w.Write(room); w.Write(++sequence); write(w); });
+        }
+
+        internal static bool Send(string name, Action<BinaryWriter> write, ushort player = 0)
+        {
+            if (!IsHost) return false;
+            byte[] bytes = Encode(write);
+            return player == 0 ? Multiplayer.SendPacket(Prefix + name, bytes) : Multiplayer.SendPacketToPlayer(player, Prefix + name, bytes);
+        }
+
+        internal static bool SendPlanet(string name, Action<BinaryWriter> write, int planetId)
+        {
+            return IsHost && Multiplayer.SendPacket(Prefix + name, Encode(write), MultiplayerSendTarget.Planet, planetId);
+        }
+
+        internal static void RegisterPacket(string name, Action<BinaryReader> handle)
+        {
+            Multiplayer.RegisterPacket(Prefix + name, GUID, (bytes, context) =>
+            {
+                if (!IsClient || !context.SenderIsHost || context.IsLocalEcho || bytes.Length < 16) return;
+                if (!Ready && (name != Snapshot || refreshIn == 0 || loading || !GameMain.isRunning)) return;
+                Multiplayer.Read(bytes, r =>
+                {
+                    if (r.ReadInt64() != room) return;
+                    long number = r.ReadInt64();
+                    received.TryGetValue(name, out long last);
+                    if (number <= last || number <= baseline) return;
+                    if (name == Snapshot)
+                    {
+                        if (sections.Any(s => received.TryGetValue(s.Name, out long newer) && newer > number)) return;
+                        foreach (var section in sections) received[section.Name] = number;
+                        received[DropletSync.StatePacket] = number;
+                    }
+                    received[name] = number;
+                    handle(r);
+                });
+            });
+        }
     }
 }

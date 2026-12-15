@@ -1,13 +1,10 @@
 ﻿using DSP_Battle.src.Compat;
+using DSPCore;
 using HarmonyLib;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using System.Net.Http;
 using System.Threading;
-using System.Xml.Schema;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -84,6 +81,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void RelicGameTick(long frameCounter)
         {
+            if (MP.IsClient) return;
             if (frameCounter % 60 == 7)
                 RefreshStarsWithMegaStructure();
             if (frameCounter % 60 == 8)
@@ -113,7 +111,6 @@ namespace DSP_Battle
             relicHoldMax = 8;
             UIRelic.curPage = 0;
 
-            //RelicFunctionPatcher.starCannonDamageSlice = MoreMegaStructure.StarCannon.damageSlice;
         }
 
         public static void RefreshConfigs()
@@ -121,15 +118,14 @@ namespace DSP_Battle
             RelicFunctionPatcher.RefreshRerollCost();
             RelicFunctionPatcher.RefreshCargoAccIncTable();
             RelicFunctionPatcher.RefreshDisturbPrefabDesc();
-            RelicFunctionPatcher.RefreshBlueBuffStarAssemblyEffect();
-            RelicFunctionPatcher.RefreshTearOfTheGoddessEffect();
-            RelicFunctionPatcher.RefreshEnergyBurstEffect();
-            RelicFunctionPatcher.RefreshDiraacRelicEffect();
-            RelicFunctionPatcher.RefreshStarCannonBuffs();
+            RelicFunctionPatcher.RefreshMegaStructures();
         }
 
-        public static int AddRelic(int type, int num)
+        public static int AddRelic(int type, int num) => AddRelic(type, num, 0);
+
+        internal static int AddRelic(int type, int num, ushort player)
         {
+            if (MP.IsClient) return 0;
             if (num > 30) return -1; // 序号不存在
             if (type > 4 || type < 0) return -2; // 稀有度不存在
             if ((relics[type] & 1 << num) > 0) return 0; // 已有
@@ -146,11 +142,8 @@ namespace DSP_Battle
             {
                 if (type == 4 && num == 0)
                 {
-                    int SNRocketRecipeId = 539;
-                    if (MoreMegaStructure.MoreMegaStructure.GenesisCompatibility)
-                        SNRocketRecipeId = 539 - 200;
-                    Debug.Log($"unlock recipe {SNRocketRecipeId}");
-                    GameMain.history.UnlockRecipe(SNRocketRecipeId);
+                    Debug.Log($"unlock recipe {BattleProtos.ScienceRocketRecipeId}");
+                    GameMain.history.UnlockRecipe(BattleProtos.ScienceRocketRecipeId);
                 }
                 relics[type] |= 1 << num;
                 RelicFunctionPatcher.CheckAndModifyStarLuminosity(type * 100 + num);
@@ -158,10 +151,8 @@ namespace DSP_Battle
             else if ((type == 1 && num == 4))
             {
                 relics[type] |= 1 << num;
-                //GameMain.data.history.UnlockTechUnlimited(1918, false);
-                GameMain.data.history.UnlockTechUnlimited(1999, false);
-                GameMain.data.mainPlayer.TryAddItemToPackage(9511, 3, 0, true);
-                Utils.UIItemUp(9511, 3);
+                GameMain.data.history.UnlockTechUnlimited(BattleProtos.BosonTechId, false);
+                Transactions.Grant(player, BattleProtos.DropletId, 3);
             }
             else if (type == 1 && num == 10)
             {
@@ -169,13 +160,11 @@ namespace DSP_Battle
             }
             else if (type == 2 && num == 7)
             {
-                GameMain.history.kineticDamageScale += 0.1f;
-                GameMain.history.blastDamageScale += 0.1f;
-                GameMain.history.energyDamageScale += 0.1f;
+                Bonuses.AddDamage(10, 10, 10);
             }
             else if (type == 2 && num == 15)
             {
-                GameMain.history.blastDamageScale += 0.4f;
+                Bonuses.AddDamage(0, 0, 40);
             }
             else if (type == 3 && num == 5)
             {
@@ -196,7 +185,7 @@ namespace DSP_Battle
             }
             else if (type == 3 && num == 7)
             {
-                GameMain.history.energyDamageScale += 0.1f;
+                Bonuses.AddDamage(0, 10, 0);
             }
             else if (type == 3 && num == 8)
             {
@@ -249,13 +238,14 @@ namespace DSP_Battle
                 relics[type] |= 1 << num;
             }
             RefreshConfigs();
-            int[] data = new int[] { type, num };
-            MP.Sync(EDataType.CallOnAddRelic, data);
             return 1;
         }
 
-        public static void AskRemoveRelic(int removeType, int removeNum)
+        public static void AskRemoveRelic(int removeType, int removeNum) => AskRemoveRelic(removeType, removeNum, -1);
+
+        internal static void AskRemoveRelic(int removeType, int removeNum, int selection)
         {
+            int revision = ProgressSync.RelicRevision;
             if (removeType > 4 || removeNum > 30)
             {
                 UIMessageBox.Show("Failed".Translate(), "Failed. Unknown relic.".Translate(), "确定".Translate(), 1);
@@ -271,6 +261,12 @@ namespace DSP_Battle
             UIMessageBox.Show("删除遗物确认标题".Translate(), String.Format("删除遗物确认警告".Translate(), ("遗物名称" + removeType.ToString() + "-" + removeNum.ToString()).Translate().Split('\n')[0]),
             "否".Translate(), "是".Translate(), 1, new UIMessageBox.Response(RegretRemoveRelic), new UIMessageBox.Response(() =>
             {
+                if (revision != ProgressSync.RelicRevision) return;
+                if (MP.IsClient)
+                {
+                    if (UIRelic.ChoiceReady) Transactions.Request(Transactions.ActionKind.Choose, selection);
+                    return;
+                }
                 RemoveRelic(removeType, removeNum);
 
                 //UIMessageBox.Show("成功移除！".Translate(), "已移除遗物描述".Translate() + ("遗物名称" + removeType.ToString() + "-" + removeNum.ToString()).Translate().Split('\n')[0], "确定".Translate(), 1);
@@ -282,6 +278,7 @@ namespace DSP_Battle
 
         public static void RemoveRelic(int removeType, int removeNum)
         {
+            if (MP.IsClient) return;
             if (removeType == 1 && removeNum == 10)
             {
                 trueDamageActive = 0;
@@ -292,13 +289,11 @@ namespace DSP_Battle
                 UIRelic.RefreshSlotsWindowUI();
                 RefreshConfigs();
             }
-
-            int[] data = new int[] { removeType, removeNum };
-            MP.Sync(EDataType.CallOnRemoveRelic, data);
         }
 
         public static void RegretRemoveRelic()
         {
+            if (MP.IsClient) return;
             canSelectNewRelic = true;
         }
 
@@ -371,6 +366,7 @@ namespace DSP_Battle
         // 允许玩家选择一个新的遗物
         public static bool PrepareNewRelic(int bonusRollCount = 0)
         {
+            if (MP.IsClient) return false;
             //if (GetRelicCount() >= relicHoldMax) return false;
             rollCount = -1 - bonusRollCount; // 从-1开始是因为每次准备给玩家新的relic都要重新随机一次
             canSelectNewRelic = true;
@@ -428,6 +424,7 @@ namespace DSP_Battle
 
         public static bool Verify(double probability)
         {
+            if (MP.IsClient) return false;
             if ((relics[4] & 1 << 1) > 0) // relic4-1负面效果：概率减半
                 probability = 0.5 * probability;
             if (Utils.RandDouble() < probability)
@@ -469,6 +466,7 @@ namespace DSP_Battle
         // 有限制地建造某一(starIndex为-1时则是随机的)巨构的固定数量(amount)的进度，不因层数、节点数多少而改变一次函数建造的进度量
         public static void AutoBuildMegaStructure(int starIndex = -1, int amount = 120, int frameCost = 5)
         {
+            if (MP.IsClient) return;
             if (starsWithMegaStructureUnfinished.Count <= 0)
                 return;
             if (starIndex < 0) // 只有非编织者造球会进入这里
@@ -476,11 +474,12 @@ namespace DSP_Battle
                 starIndex = starsWithMegaStructureUnfinished[Utils.RandInt(0, starsWithMegaStructureUnfinished.Count)]; // 可能会出现点数被浪费的情况，因为有的巨构就差一点cell完成，差的那些正在吸附，那么就不会立刻建造，这些amount就被浪费了，但完全建成的巨构不会被包含在这个列表中，前面的情况也不会经常发生，所以不会经常大量浪费
 
                 // 非编织者造球的方法，
-                if (starIndex>=0 && starIndex < MoreMegaStructure.MoreMegaStructure.StarMegaStructureType.Length)
+                if (starIndex >= 0)
                 {
-                    if (MoreMegaStructure.MoreMegaStructure.StarMegaStructureType[starIndex] == 2) // 如果造的是科学枢纽，则会只有20%效能
+                    var megaType = (MoreMegaStructure.EMegaType)(MegaStructures.GetAssigned(starIndex).LegacyTypeId ?? 0);
+                    if (megaType == MoreMegaStructure.EMegaType.ScienceNexus)
                         amount /= 10;
-                    else if (MoreMegaStructure.MoreMegaStructure.StarMegaStructureType[starIndex] == 6) // 如果造的是恒星炮，框架节点需要消耗的价值增加
+                    else if (megaType == MoreMegaStructure.EMegaType.StarCannon) // 如果造的是恒星炮，框架节点需要消耗的价值增加
                         frameCost = 30;
                 }
             }
@@ -529,6 +528,7 @@ namespace DSP_Battle
 
         public static void PunishmenWhenUnlockRelicSlot()
         {
+            if (MP.IsClient) return;
             int punishmentPoints = 100;
             SkillPoints.totalPoints -= 100;
             for (int i = 0; i < 10; i++)
@@ -542,9 +542,9 @@ namespace DSP_Battle
         {
             relicHoldMax = 8;
             int bonus = 0;
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < BattleProtos.UpgradeTechIds.Length; i++)
             {
-                if (GameMain.history.TechUnlocked(BattleProtos.UpgradeTechBegin + i))
+                if (GameMain.history.TechUnlocked(BattleProtos.UpgradeTechIds[i]))
                     bonus++;
             }
             relicHoldMax += bonus;
@@ -658,14 +658,36 @@ namespace DSP_Battle
     public class RelicFunctionPatcher
     {
         private static Sprite r3_5_coin = Resources.Load<Sprite>("Assets/DSPBattle/r3-5-coin");
-        public static int starCannonDamageSlice = 7; // 读档时从MoreMegaStructure中获取
+        private const int starCannonDamageSlice = 7; // 恒星炮伤害在游戏伤害回调中的标记
+        private delegate void NotifyKill(EnemyDFGroundSystem system, ref EnemyData enemy, DFGBaseComponent dfBase);
+        private static readonly NotifyKill NotifyUnitKilled = AccessTools.MethodDelegate<NotifyKill>(
+            AccessTools.Method(typeof(EnemyDFGroundSystem), "NotifyUnitKilled"));
+        private static readonly Func<UIDeathPanel, int[][]> GetCurrentOptions = AccessTools.MethodDelegate<Func<UIDeathPanel, int[][]>>(
+            AccessTools.Method(typeof(UIDeathPanel), "GetCurrentOptions"));
+        private static readonly Action<UIDeathPanel, int> SelectOption = AccessTools.MethodDelegate<Action<UIDeathPanel, int>>(
+            AccessTools.PropertySetter(typeof(UIDeathPanel), "seletedOption"));
+
+        private const int MagneticCoilId = 1202;
+
+        // 与仓储和炮塔的拆堆规则一致，除不尽的点数优先留给剩余物品。
+        private static int SplitInc(ref int count, ref int inc, int take)
+        {
+            if (count <= 0) return 0;
+            int perItem = inc / count;
+            int remainder = inc % count;
+            count -= take;
+            int taken = perItem * take + Math.Max(0, remainder - count);
+            inc -= taken;
+            return taken;
+        }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void RelicFunctionGameTick(long frameCounter)
         {
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MetaDrive);
+            if (MP.IsClient) return;
+            using var mainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var metaDrive = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MetaDrive);
             if (frameCounter % 60 == 8)
                 CheckMegaStructureAttack();
             //else if (time % 60 == 9)
@@ -678,8 +700,6 @@ namespace DSP_Battle
             AutoBuildMegaOfMaxLuminStar(frameCounter);
             CheckBansheesVeilCountdown(frameCounter);
             AegisOfTheImmortalCountDown(frameCounter);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MetaDrive);
         }
 
 
@@ -707,8 +727,12 @@ namespace DSP_Battle
             int[] requireCounts = __instance.recipeExecuteData.requireCounts;
             int[] requires = __instance.recipeExecuteData.requires;
             // 20260122--------------------------------------------------------------
+            if (products == null || products.Length == 0 || productCounts == null || productCounts.Length == 0
+                || __instance.produced == null || __instance.produced.Length == 0 || requires == null || requireCounts == null
+                || __instance.served == null || __instance.incServed == null)
+                return true;
 
-            if (__instance.recipeType == ERecipeType.Assemble || (int)__instance.recipeType == 9 || (int)__instance.recipeType == 10 || (int)__instance.recipeType == 12)
+            if (CompatManager.IsAssembly(__instance.recipeType))
             {
                 // relic1-6
                 if (Relic.HaveRelic(1, 6))
@@ -716,22 +740,18 @@ namespace DSP_Battle
                     if (__instance.time >= timeSpend - 1 && __instance.produced[0] < 10 * productCounts[0])
                     {
                         int rocketId = products[0];
-                        int rodNum = -1;
-                        if (rocketId >= 9488 && rocketId <= 9490 || rocketId == 1503 && MoreMegaStructure.MoreMegaStructure.GenesisCompatibility)
-                            rodNum = 2;
-                        else if (rocketId == 9491 || rocketId == 9492 || rocketId == 9510 || rocketId == 1503)
-                            rodNum = 1;
-
-                        if (rodNum > 0 && __instance.served[rodNum] < 10 * requireCounts[rodNum]) // 判断原材料是否已满
+                        if (rocketId == 1503 || BattleProtos.IsMegaRocket(rocketId))
                         {
-                            //if (__instance.served[rodNum] > 0)
-                            //    __instance.incServed[rodNum] += __instance.incServed[rodNum] / __instance.served[rodNum] * 2; // 增产点数也要返还
-                            __instance.incServed[rodNum] += 8; // 返还满级增产点数
-                            __instance.served[rodNum] += 2;
-                            int[] obj = consumeRegister;
-                            lock (obj)
+                            int rodNum = CompatManager.RocketFuelSlot(requires);
+                            if (rodNum >= 0 && rodNum < requireCounts.Length && rodNum < __instance.served.Length && rodNum < __instance.incServed.Length && __instance.served[rodNum] < 10 * requireCounts[rodNum]) // 判断原材料是否已满
                             {
-                                consumeRegister[requires[rodNum]] -= 2;
+                                __instance.incServed[rodNum] += 8; // 返还满级增产点数
+                                __instance.served[rodNum] += 2;
+                                int[] obj = consumeRegister;
+                                lock (obj)
+                                {
+                                    consumeRegister[requires[rodNum]] -= 2;
+                                }
                             }
                         }
                     }
@@ -798,10 +818,8 @@ namespace DSP_Battle
                 //}
                 else if ((products[0] == 1203 || products[0] == 1204) && Relic.HaveRelic(3, 14)) // relic3-14
                 {
-                    int reloadNum = products[0] == 1203 ? 2 : 1;
-                    if (MoreMegaStructure.MoreMegaStructure.GenesisCompatibility)
-                        reloadNum = __instance.produced[0] == 1203 ? 1 : -1;
-                    if (reloadNum >= 0 && __instance.served[reloadNum] < 10 * requireCounts[reloadNum])
+                    int reloadNum = Array.IndexOf(requires, MagneticCoilId);
+                    if (reloadNum >= 0 && reloadNum < requireCounts.Length && reloadNum < __instance.served.Length && reloadNum < __instance.incServed.Length && __instance.served[reloadNum] < 10 * requireCounts[reloadNum])
                     {
                         if (__instance.time >= timeSpend - 1 && __instance.produced[0] < 10 * productCounts[0])
                         {
@@ -889,11 +907,12 @@ namespace DSP_Battle
             else if (__instance.recipeType == ERecipeType.Smelt)
             {
                 // relic 2-11 副产物提炼
-                if (Relic.HaveRelic(2, 11))
+                if (!MP.IsClient && Relic.HaveRelic(2, 11))
                 {
                     if (__instance.time >= timeSpend - 1 && __instance.produced[0] + productCounts[0] < 100 && Relic.Verify(0.3))
                     {
                         __instance.produced[0]++;
+                        ProductionSync.Record(productRegister, ref __instance);
                         int[] obj = productRegister;
                         lock (obj)
                         {
@@ -903,6 +922,7 @@ namespace DSP_Battle
                     if (__instance.extraTime >= extraTimeSpend - 1 && __instance.produced[0] + productCounts[0] < 100 && Relic.Verify(0.3))
                     {
                         __instance.produced[0]++;
+                        ProductionSync.Record(productRegister, ref __instance);
                         int[] obj = productRegister;
                         lock (obj)
                         {
@@ -927,38 +947,15 @@ namespace DSP_Battle
             return true;
         }
 
-        // relic 0-1
-        public static void RefreshBlueBuffStarAssemblyEffect()
+        // relic 0-1 0-2 1-6 2-8
+        internal static void RefreshMegaStructures()
         {
-            if (Relic.HaveRelic(0, 1))
-                MoreMegaStructure.StarAssembly.blueBuffByTCFV = 1;
-            else
-                MoreMegaStructure.StarAssembly.blueBuffByTCFV = 0;
-        }
-        // relic 0-2
-        public static void RefreshTearOfTheGoddessEffect()
-        {
-            if (Relic.HaveRelic(0, 2))
-                MoreMegaStructure.StarAssembly.r002ByTCFV = 1;
-            else
-                MoreMegaStructure.StarAssembly.r002ByTCFV = 0;
-        }
-        // relic 1-6
-        public static void RefreshEnergyBurstEffect()
-        {
-            if (Relic.HaveRelic(1, 6))
-                MoreMegaStructure.StarAssembly.r106ByTCFV = 1;
-            else
-                MoreMegaStructure.StarAssembly.r106ByTCFV = 0;
-        }
-
-        public static void RefreshDiraacRelicEffect()
-        {
-            if(Relic.HaveRelic(2,8))
-                MoreMegaStructure.StarAssembly.r208ByTCFV = 1;
-            else
-                MoreMegaStructure.StarAssembly.r208ByTCFV = 0;
-
+            DspBattlePlugin.Battle.SetAssemblyRelics(
+                Relic.HaveRelic(0, 1),
+                Relic.HaveRelic(0, 2),
+                Relic.HaveRelic(1, 6),
+                Relic.HaveRelic(2, 8));
+            RefreshStarCannonBuffs();
         }
 
 
@@ -1067,6 +1064,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "MechaEnergyShieldResist", new Type[] { typeof(SkillTarget), typeof(int) }, new ArgumentType[] { ArgumentType.Normal, ArgumentType.Ref })]
         public static bool ThornmailAttackPreMarker(ref int damage, ref int __state)
         {
+            if (MP.IsClient) return true;
             float factor = 1.0f;
             if (Relic.Verify(SkillPoints.IcarusShieldEvade))
             {
@@ -1095,6 +1093,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "MechaEnergyShieldResist", new Type[] { typeof(SkillTargetLocal), typeof(int), typeof(int) }, new ArgumentType[] { ArgumentType.Normal, ArgumentType.Normal, ArgumentType.Ref })]
         public static bool ThornmailLocalAttackPreMarker(ref int damage, ref int __state)
         {
+            if (MP.IsClient) return true;
             float factor = 1.0f; if (Relic.Verify(SkillPoints.IcarusShieldEvade))
             {
                 factor = 0f;
@@ -1122,6 +1121,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "MechaEnergyShieldResist", new Type[] { typeof(SkillTarget), typeof(int) }, new ArgumentType[] { ArgumentType.Normal, ArgumentType.Ref })]
         public static void ThornmailAttackPostHandler(SkillTarget caster, int damage, ref int __state)
         {
+            if (MP.IsClient) return;
             if (Relic.HaveRelic(0, 5))
             {
                 SkillTarget casterPlayer;
@@ -1137,6 +1137,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "MechaEnergyShieldResist", new Type[] { typeof(SkillTargetLocal), typeof(int), typeof(int) }, new ArgumentType[] { ArgumentType.Normal, ArgumentType.Normal, ArgumentType.Ref })]
         public static void ThornmailAttackPostHandler(SkillTargetLocal caster, int astroId, int damage, ref int __state)
         {
+            if (MP.IsClient) return;
             if (Relic.HaveRelic(0, 5))
             {
                 SkillTarget target;
@@ -1158,6 +1159,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(GeneralExpImpProjectile), "TickSkillLogic")]
         public static bool ThornmailFieldCounterattackGeneralExpImpProjectile(ref GeneralExpImpProjectile __instance, SkillSystem skillSystem, PlanetFactory[] factories, ref float __state)
         {
+            if (MP.IsClient) return true;
             float factor = 1.0f;
             float voidBuffFactor = 1.0f;
             if (__instance.atfAstroId > 0 && __instance.atfRayId > 0)
@@ -1224,6 +1226,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(GeneralProjectile), "TickSkillLogic")]
         public static bool ThornmailFieldCounterattackGeneralProjectile(ref GeneralProjectile __instance, SkillSystem skillSystem, ref float __state)
         {
+            if (MP.IsClient) return true;
             float factor = 1.0f;
             float voidBuffFactor = 1.0f;
             if (__instance.atfAstroId > 0 && __instance.atfRayId > 0)
@@ -1288,6 +1291,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SpaceLaserOneShot), "TickSkillLogic")]
         public static bool ThornmailFieldCounterattackSpaceLaserOneShot(ref SpaceLaserOneShot __instance, SkillSystem skillSystem, ref float __state)
         {
+            if (MP.IsClient) return true;
             float factor = 1.0f;
             float voidBuffFactor = 1.0f;
             if (__instance.atfAstroId > 0 && __instance.atfRayId > 0)
@@ -1352,6 +1356,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SpaceLaserSweep), "TickSkillLogic")]
         public static bool ThornmailFieldCounterattackSpaceLaserSweep(ref SpaceLaserSweep __instance, SkillSystem skillSystem, ref float __state)
         {
+            if (MP.IsClient) return true;
             float factor = 1.0f;
             float voidBuffFactor = 1.0f;
             int timeTick = __instance.lifemax - (__instance.life - 1);
@@ -1431,6 +1436,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(TurretComponent), "LoadAmmo")]
         public static bool LoadAmmoPatch(ref TurretComponent __instance, ref int[] consumeRegister)
         {
+            if (MP.IsClient) return true;
             if (Relic.HaveRelic(0, 6))
             {
                 ref var _this = ref __instance;
@@ -1502,8 +1508,7 @@ namespace DSP_Battle
                     {
                         long tickEnergy = sphere.energyGenCurrentTick;
                         int damage = (int)(Math.Pow(tickEnergy, 0.5) / Relic.energyPerMegaDamage);
-                        if (starIndex < 1000 && MoreMegaStructure.MoreMegaStructure.StarMegaStructureType[starIndex] == 6)
-                            damage *= 2;
+                        if (DspBattlePlugin.Battle.GetMegaType(starIndex) == (int)MoreMegaStructure.EMegaType.StarCannon)
                         damage = Relic.BonusDamage(damage, 1);
                         SkillTarget target;
                         SkillTarget caster;
@@ -1530,6 +1535,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(LocalDisturbingWave), "TickSkillLogic")]
         public static bool DisturbingDamagePatch(ref LocalDisturbingWave __instance, ref SkillSystem skillSystem)
         {
+            if (MP.IsClient) return true;
             ref var _this = ref __instance;
             if (_this.life <= 0)
             {
@@ -1540,9 +1546,9 @@ namespace DSP_Battle
             {
                 return false;
             }
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MetaDrive);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.Ballistic);
+            using var mainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var metaDrive = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MetaDrive);
+            using var ballistic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.Ballistic);
             float num = _this.thickness * 0.5f;
             float num2 = _this.currentDiffuseRadius - num;
             float num3 = _this.currentDiffuseRadius + num;
@@ -1781,9 +1787,6 @@ namespace DSP_Battle
                     }
                 }
             }
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MetaDrive);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.Ballistic);
             return false;
         }
 
@@ -1814,6 +1817,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(GameHistoryData), "NotifyTechUnlock")]
         public static void AutoConstructMegaWhenTechUnlock(int _techId, int _level)
         {
+            if (MP.IsClient) return;
             if (Relic.HaveRelic(1, 0))
             {
                 TechProto tech = LDB.techs.Select(_techId);
@@ -1840,6 +1844,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(TurretComponent), "InternalUpdate")]
         public static void TurretComponentPostPatch(ref TurretComponent __instance)
         {
+            if (MP.IsClient) return;
             ref var _this = ref __instance;
             // relic 1-1
             if (Relic.HaveRelic(1, 1))
@@ -1874,6 +1879,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(PlanetATField), "BreakShield")]
         public static bool BreakFieldPrePatch(ref PlanetATField __instance)
         {
+            if (MP.IsClient) return true;
             if (Relic.HaveRelic(1, 2))
             {
                 if (__instance.recoverCD <= 0)
@@ -1912,6 +1918,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "DamageObject")]
         public static bool DamageObjectPrePatch(ref SkillSystem __instance, ref int damage, ref int slice, ref SkillTarget target, ref SkillTarget caster)
         {
+            if (MP.IsClient) return true;
             //if(target.type == ETargetType.Player)
             //{
             //    string res = " unknown";
@@ -1933,9 +1940,9 @@ namespace DSP_Battle
             //    Utils.Log($"damage player direct by" + res);
             //}
 
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MetaDrive);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.Damage);
+            using var mainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var metaDrive = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MetaDrive);
+            using var damageSample = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.Damage);
             bool r0103 = Relic.HaveRelic(1, 3);
             bool r0109 = Relic.HaveRelic(1, 9);
             bool r0110 = Relic.trueDamageActive > 0;
@@ -1972,7 +1979,7 @@ namespace DSP_Battle
                         int num3 = level * num2 / 2;
                         antiArmor = num3;
                     }
-                    float critical = r0212 ? 0 : 0.1f + SkillPoints.criticalRate;
+                    float critical = SkillPoints.criticalRate + (r0212 ? 0.1f : 0f);
                     if (Relic.Verify(critical)) // relic 2-12
                     {
                         factor += 1f;
@@ -2003,16 +2010,10 @@ namespace DSP_Battle
             {
                 if (caster.astroId == astroId)
                 {
-                    MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.Damage);
-                    MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MetaDrive);
-                    MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
                     return true; // 交由DamageGroundObjectByLocalCaster的prePatch自行处理，因为这个DamageGroundObjectByLocalCaster不止被DamageObject调用，还被各种skill的TickSkillLogic调用
                 }
                 else
                 {
-                    MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.Damage);
-                    MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MetaDrive);
-                    MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
                     return true; // 也交由DamageGroundObjectByRemoteCaster的prePatch自行处理
                 }
             }
@@ -2094,9 +2095,6 @@ namespace DSP_Battle
                 }
             }
 
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MetaDrive);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.Damage);
             return true;
         }
 
@@ -2104,6 +2102,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "DamageGroundObjectByLocalCaster")]
         public static bool DamageGroundObjectByLocalCasterPrePatch(ref SkillSystem __instance, PlanetFactory factory, ref int damage, ref int slice, ref SkillTargetLocal target, ref SkillTargetLocal caster)
         {
+            if (MP.IsClient) return true;
             if(target.type == ETargetType.Player)
             {
                 //Utils.Log($"damage ground player direct by local caster, type : {caster.type} and {caster.id}");
@@ -2112,9 +2111,9 @@ namespace DSP_Battle
             {
                 return true;
             }
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MetaDrive);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.Damage);
+            using var mainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var metaDrive = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MetaDrive);
+            using var damageSample = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.Damage);
             bool r0109 = Relic.HaveRelic(1, 9);
             bool r0110 = Relic.trueDamageActive > 0;
             bool r0212 = Relic.HaveRelic(2, 12);
@@ -2146,7 +2145,7 @@ namespace DSP_Battle
                     int num3 = level * num2 / 5;
                     antiArmor = num3;
                 }
-                float critical = r0212 ? 0 : 0.1f + SkillPoints.criticalRate;
+                float critical = SkillPoints.criticalRate + (r0212 ? 0.1f : 0f);
                 if (Relic.Verify(critical)) // relic 2-12
                 {
                     factor += 1f;
@@ -2174,9 +2173,6 @@ namespace DSP_Battle
             }
             damage = Relic.BonusedDamage(damage, factor - 1) + antiArmor;
             
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MetaDrive);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.Damage);
             return true;
         }
 
@@ -2184,6 +2180,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "DamageGroundObjectByRemoteCaster")]
         public static bool DamageGroundObjectByRemoteCastPrePatch(ref SkillSystem __instance, PlanetFactory factory, ref int damage, ref int slice, ref SkillTargetLocal target, ref SkillTarget caster)
         {
+            if (MP.IsClient) return true;
             if (target.type == ETargetType.Player)
             {
                 //Utils.Log($"damage ground player direct by remote caster, type : {caster.type} and {caster.id}");
@@ -2192,9 +2189,9 @@ namespace DSP_Battle
             {
                 return true;
             }
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MetaDrive);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.Damage);
+            using var mainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var metaDrive = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MetaDrive);
+            using var damageSample = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.Damage);
             bool r0109 = Relic.HaveRelic(1, 9);
             bool r0110 = Relic.trueDamageActive > 0;
             bool r0212 = Relic.HaveRelic(2, 12);
@@ -2226,7 +2223,7 @@ namespace DSP_Battle
                     int num3 = level * num2 / 5;
                     antiArmor = num3;
                 }
-                float critical = r0212 ? 0 : 0.1f + SkillPoints.criticalRate;
+                float critical = SkillPoints.criticalRate + (r0212 ? 0.1f : 0f);
                 if (Relic.Verify(critical)) // relic 2-12
                 {
                     factor += 1f;
@@ -2254,9 +2251,6 @@ namespace DSP_Battle
             }
             damage = Relic.BonusedDamage(damage, factor - 1) + antiArmor;
             
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MetaDrive);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.Damage);
             return true;
         }
 
@@ -2265,6 +2259,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(Mecha), "TakeDamage")]
         public static bool MechaTakeDamagePrefix(ref Mecha __instance, ref int damage)
         {
+            if (MP.IsClient) return true;
             __instance.EnergyShieldResist(ref damage);
             if (damage > 0)
             {
@@ -2295,6 +2290,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(DysonSphereLayer), "GameTick")]
         public static void DysonLayerGameTickPostPatchToAccAbsorb(ref DysonSphereLayer __instance, long gameTick)
         {
+            if (MP.IsClient) return;
             DysonSwarm swarm = __instance.dysonSphere.swarm;
             if (Relic.HaveRelic(1, 7))
             {
@@ -2308,7 +2304,7 @@ namespace DSP_Battle
                     }
                 }
             }
-            if (Relic.HaveRelic(3, 1))
+            if (Relic.HaveRelic(3, 11))
             {
                 int num = (int)(gameTick % 120L);
                 for (int i = 1; i < __instance.nodeCursor; i++)
@@ -2329,6 +2325,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(EjectorComponent), "InternalUpdate")]
         public static void EjectorInternalUpdatePostFix(ref EjectorComponent __instance, float power)
         {
+            if (MP.IsClient) return;
             if (Relic.HaveRelic(1, 7))
             {
                 float num2 = (float)Cargo.accTableMilli[__instance.incLevel];
@@ -2361,6 +2358,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(Mecha), "EnergyShieldResist", new Type[] { typeof(int) }, new ArgumentType[] { ArgumentType.Ref })]
         public static void MechaEnergyShieldResistPostPatch0(ref Mecha __instance)
         {
+            if (MP.IsClient) return;
             if (__instance.energyShieldEnergy <= 0 && Relic.HaveRelic(1, 8))
             {
                 lock (__instance)
@@ -2383,11 +2381,11 @@ namespace DSP_Battle
                                 {
                                     int needCount = (int)(needEnergy / heat);
                                     int inc = 0;
-                                    inc = __instance.reactorStorage.split_inc(ref __instance.reactorStorage.grids[i].count, ref __instance.reactorStorage.grids[i].inc, needCount);
+                                    inc = SplitInc(ref __instance.reactorStorage.grids[i].count, ref __instance.reactorStorage.grids[i].inc, needCount);
                                     needEnergy -= heat * needCount;
                                     if (needEnergy > 0)
                                     {
-                                        inc = __instance.reactorStorage.split_inc(ref __instance.reactorStorage.grids[i].count, ref __instance.reactorStorage.grids[i].inc, 1);
+                                        inc = SplitInc(ref __instance.reactorStorage.grids[i].count, ref __instance.reactorStorage.grids[i].inc, 1);
                                         long energyLeft = Math.Max(0, heat - needEnergy);
                                         __instance.reactorItemId = itemId;
                                         __instance.reactorItemInc = inc;
@@ -2428,6 +2426,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(Mecha), "EnergyShieldResist", new Type[] { typeof(int), typeof(int) }, new ArgumentType[] { ArgumentType.Ref, ArgumentType.Out })]
         public static void MechaEnergyShieldResistPostPatch1(ref Mecha __instance)
         {
+            if (MP.IsClient) return;
             if (__instance.energyShieldEnergy <= 0 && Relic.HaveRelic(1, 8) && __instance.reactorEnergy > Relic.bansheesVeilFactor * __instance.energyShieldEnergyRate)
             {
                 lock (__instance)
@@ -2450,11 +2449,11 @@ namespace DSP_Battle
                                 {
                                     int needCount = (int)(needEnergy / heat);
                                     int inc = 0;
-                                    inc = __instance.reactorStorage.split_inc(ref __instance.reactorStorage.grids[i].count, ref __instance.reactorStorage.grids[i].inc, needCount);
+                                    inc = SplitInc(ref __instance.reactorStorage.grids[i].count, ref __instance.reactorStorage.grids[i].inc, needCount);
                                     needEnergy -= heat * needCount;
                                     if (needEnergy > 0)
                                     {
-                                        inc = __instance.reactorStorage.split_inc(ref __instance.reactorStorage.grids[i].count, ref __instance.reactorStorage.grids[i].inc, 1);
+                                        inc = SplitInc(ref __instance.reactorStorage.grids[i].count, ref __instance.reactorStorage.grids[i].inc, 1);
                                         long energyLeft = Math.Max(0, heat - needEnergy);
                                         __instance.reactorItemId = itemId;
                                         __instance.reactorItemInc = inc;
@@ -2521,6 +2520,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(TurretComponent), "Shoot_Disturb")]
         public static bool ShootDisturbPostPatch(ref TurretComponent __instance, PlanetFactory factory, PrefabDesc pdesc, float power, long gameTick, ref CombatUpgradeData combatUpgradeData)
         {
+            if (MP.IsClient) return true;
             if (power < 0.1f || (__instance.bulletCount == 0 && __instance.itemCount == 0))
             {
                 return false;
@@ -2583,8 +2583,8 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(PowerSystem), "GameTick")]
         public static void PowerSystemPostPatch(ref PowerSystem __instance)
         {
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MetaDrive);
+            using var mainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var metaDrive = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MetaDrive);
             if (Relic.HaveRelic(2, 0))
             {
                 PlanetATField planetATField = __instance.factory.planetATField;
@@ -2598,8 +2598,6 @@ namespace DSP_Battle
                 planetATField.energy += extra;
                 planetATField.atFieldRechargeCurrent += extra * 60L;
             }
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MetaDrive);
         }
 
         // relic 2-2 2-14 3-9 4-4 在EventSystem的ZeroHpInceptor处实现
@@ -2614,8 +2612,8 @@ namespace DSP_Battle
         /// </summary>
         public static void CheckPlayerHasaki()
         {
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MetaDrive);
+            using var mainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var metaDrive = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MetaDrive);
             if (Relic.HaveRelic(2, 5) || Relic.HaveRelic(3, 10))
             {
                 Vector3 pos = GameMain.mainPlayer.position;
@@ -2623,13 +2621,13 @@ namespace DSP_Battle
                 {
                     if (Relic.HaveRelic(2, 5) && Relic.Verify(0.08))
                     {
-                        GameMain.mainPlayer.TryAddItemToPackage(9500, 1, 0, true);
-                        Utils.UIItemUp(9500, 1, 200);
+                        GameMain.mainPlayer.TryAddItemToPackage(BattleProtos.IntegratedComponentId, 1, 0, true);
+                        Utils.UIItemUp(BattleProtos.IntegratedComponentId, 1, 200);
                     }
                     if (Relic.HaveRelic(3, 10) && Relic.Verify(0.03))
                     {
-                        GameMain.mainPlayer.TryAddItemToPackage(9500, 1, 0, true);
-                        Utils.UIItemUp(9500, 1, 200);
+                        GameMain.mainPlayer.TryAddItemToPackage(BattleProtos.IntegratedComponentId, 1, 0, true);
+                        Utils.UIItemUp(BattleProtos.IntegratedComponentId, 1, 200);
                     }
 
                     Relic.playerLastPos = new Vector3(pos.x, pos.y, pos.z);
@@ -2658,8 +2656,6 @@ namespace DSP_Battle
                 }
                 Relic.playerLastPos = new Vector3(pos.x, pos.y, pos.z);
             }
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MetaDrive);
         }
 
         /// <summary>
@@ -2672,6 +2668,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(Mecha), "MarkEnergyChange")]
         public static void MechaMarkEnergyChangePostPatch(ref Mecha __instance, int func, double change)
         {
+            if (MP.IsClient) return;
             if ((func == 12 || func == 13) && change < 0 && Relic.HaveRelic(2, 6))
             {
                 Mecha obj = __instance;
@@ -2698,7 +2695,6 @@ namespace DSP_Battle
                 chargeSpeedFactor += 0.25f;
             if (Rank.rank >= 8)
                 chargeSpeedFactor += 0.5f;
-            MoreMegaStructure.StarCannon.chargeSpeedFactorByTCFV = chargeSpeedFactor;
 
             float damageFactor = 1.0f;
             if (Relic.HaveRelic(3, 16))
@@ -2708,7 +2704,7 @@ namespace DSP_Battle
                 else
                     damageFactor += 0.1f;
             }
-            MoreMegaStructure.StarCannon.damageFactorByTCFV = damageFactor;
+            DspBattlePlugin.Battle.SetCannonModifiers(chargeSpeedFactor, damageFactor);
         }
 
         /// <summary>
@@ -2719,6 +2715,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(Player), "Kill")]
         public static bool PlayerKillPrePatch(ref Player __instance)
         {
+            if (MP.IsClient) return true;
             if (__instance.isAlive)
             {
                 if (Relic.HaveRelic(2, 17) && Relic.aegisOfTheImmortalCooldown <= 0)
@@ -2845,6 +2842,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(EnemyDFGroundSystem), "NotifyEnemyKilled")]
         public static bool NotifyEnemyKilledPrePatch(ref EnemyDFGroundSystem __instance, ref EnemyData enemy)
         {
+            if (MP.IsClient) return true;
             if (Relic.HaveRelic(3, 1) || Relic.HaveRelic(4, 5) || Relic.HaveRelic(3, 3))
             {
                 if (enemy.id != 0)
@@ -2855,9 +2853,9 @@ namespace DSP_Battle
                     {
                         return false;
                     }
-                    MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-                    MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MetaDrive);
-                    MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.Kill);
+                    using var mainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+                    using var metaDrive = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MetaDrive);
+                    using var killSample = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.Kill);
                     float num = (float)RandomTable.Integer(ref __instance.rtseed, 101) * 0.01f + 1.5f;
                     int count = (int)((float)SkillSystem.EnemySandCountByModelIndex[(int)enemy.modelIndex] * num * 0.2f + 0.5f);
                     if (Relic.HaveRelic(3, 3)) // relic 3-3 掉落双倍沙土
@@ -2937,12 +2935,9 @@ namespace DSP_Battle
                     }
                     if (enemy.dynamic)
                     {
-                        __instance.NotifyUnitKilled(ref enemy, dfgbaseComponent);
+                        NotifyUnitKilled(__instance, ref enemy, dfgbaseComponent);
                     }
                 }
-                MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
-                MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MetaDrive);
-                MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.Damage);
                 return false;
             }
             return true;
@@ -2980,6 +2975,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(EvolveData), "AddExp")]
         public static bool AddExpPrePatch(ref int _addexp)
         {
+            if (MP.IsClient) return true;
             if (Relic.HaveRelic(3, 4))
             {
                 _addexp *= 2;
@@ -2991,6 +2987,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(EvolveData), "AddExpPoint")]
         public static bool AddExpPointPrePatch(ref int _addexpp)
         {
+            if (MP.IsClient) return true;
             if (Relic.HaveRelic(3, 4))
             {
                 _addexpp *= 2;
@@ -3005,14 +3002,15 @@ namespace DSP_Battle
         /// </summary>
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIDeathPanel), "CalculateRespawnOptionsGroup")]
-        public static void CalculateRespawnOptionsGroupPostPatch(ref UIDeathPanel __instance)
+        public static void CalculateRespawnOptionsGroupPostPatch(ref UIDeathPanel __instance,
+            List<Text> ___costTexts, List<Text> ___zeroTexts, List<UIButton> ___respawnOptionButtons)
         {
             if (GameMain.data.gameDesc.isSandboxMode)
                 return;
             if (Relic.resurrectCoinCount > 0)
             {
                 ref var _this = ref __instance;
-                int num = __instance.GetCurrentOptions().Length;
+                int num = GetCurrentOptions(__instance).Length;
 
                 RectTransform rectTransform = UnityEngine.Object.Instantiate<RectTransform>(_this.respawnOptionPrefab, _this.respawnRect);
                 RectTransform rectTransform2 = UnityEngine.Object.Instantiate<RectTransform>(_this.respawnOptionPrefab, _this.respawnRect);
@@ -3033,10 +3031,10 @@ namespace DSP_Battle
                 UIIconCount uiiconCount2 = UnityEngine.Object.Instantiate<UIIconCount>(_this.propertyItemRespawnPrefab, rectTransform2);
                 uiiconCount.gameObject.SetActive(true);
                 uiiconCount2.gameObject.SetActive(true);
-                _this.costTexts.Add(uiiconCount.transform.Find("value").GetComponent<Text>());
-                _this.costTexts.Add(uiiconCount2.transform.Find("value").GetComponent<Text>());
-                _this.zeroTexts.Add(uiiconCount.transform.Find("zero").GetComponent<Text>());
-                _this.zeroTexts.Add(uiiconCount2.transform.Find("zero").GetComponent<Text>());
+                ___costTexts.Add(uiiconCount.transform.Find("value").GetComponent<Text>());
+                ___costTexts.Add(uiiconCount2.transform.Find("value").GetComponent<Text>());
+                ___zeroTexts.Add(uiiconCount.transform.Find("zero").GetComponent<Text>());
+                ___zeroTexts.Add(uiiconCount2.transform.Find("zero").GetComponent<Text>());
                 uiiconCount.transform.Find("value").GetComponent<Text>().text = "1";
                 uiiconCount2.transform.Find("value").GetComponent<Text>().text = "1";
                 uiiconCount.GetComponent<Image>().sprite = r3_5_coin;
@@ -3044,16 +3042,16 @@ namespace DSP_Battle
                 uiiconCount.rectTrans.anchoredPosition = new Vector2(0, 0);
                 uiiconCount2.rectTrans.anchoredPosition = new Vector2(0, 0);
                 // 修改原始按钮盒新按钮的位置
-                _this.respawnOptionButtons[0].GetComponent<RectTransform>().anchoredPosition = new Vector2(((num == 2) ? -500 : -300), -60f);
-                _this.respawnOptionButtons[0].transform.Find("or").gameObject.SetActive(true);
-                _this.respawnOptionButtons[1].GetComponent<RectTransform>().anchoredPosition = new Vector2(100, -60f);
-                _this.respawnOptionButtons[1].transform.Find("or").gameObject.SetActive(true);
-                if (_this.respawnOptionButtons.Count >= 4)
+                ___respawnOptionButtons[0].GetComponent<RectTransform>().anchoredPosition = new Vector2(((num == 2) ? -500 : -300), -60f);
+                ___respawnOptionButtons[0].transform.Find("or").gameObject.SetActive(true);
+                ___respawnOptionButtons[1].GetComponent<RectTransform>().anchoredPosition = new Vector2(100, -60f);
+                ___respawnOptionButtons[1].transform.Find("or").gameObject.SetActive(true);
+                if (___respawnOptionButtons.Count >= 4)
                 {
-                    _this.respawnOptionButtons[2].GetComponent<RectTransform>().anchoredPosition = new Vector2(-300, -60f);
-                    _this.respawnOptionButtons[2].transform.Find("or").gameObject.SetActive(true);
-                    _this.respawnOptionButtons[3].GetComponent<RectTransform>().anchoredPosition = new Vector2(300, -60f);
-                    _this.respawnOptionButtons[3].transform.Find("or").gameObject.SetActive(true);
+                    ___respawnOptionButtons[2].GetComponent<RectTransform>().anchoredPosition = new Vector2(-300, -60f);
+                    ___respawnOptionButtons[2].transform.Find("or").gameObject.SetActive(true);
+                    ___respawnOptionButtons[3].GetComponent<RectTransform>().anchoredPosition = new Vector2(300, -60f);
+                    ___respawnOptionButtons[3].transform.Find("or").gameObject.SetActive(true);
                 }
                 component.GetComponent<RectTransform>().anchoredPosition = new Vector2(-100, -60);
                 component.transform.Find("or").gameObject.SetActive(true);
@@ -3062,16 +3060,16 @@ namespace DSP_Battle
                 _this.respawnRect.sizeDelta = new Vector2((float)((num == 2) ? 960 : 780), 240f);
                 component.gameObject.SetActive(true);
                 component2.gameObject.SetActive(true);
-                _this.respawnOptionButtons.Add(component);
-                _this.respawnOptionButtons.Add(component2);
+                ___respawnOptionButtons.Add(component);
+                ___respawnOptionButtons.Add(component2);
             }
         }
 
         public static void OnResurrentCoinRespawnButtonClick(int x)
         {
             UIDeathPanel panel = UIRoot.instance.uiGame.deathPanel;
-            panel.seletedOption = x;
-            if (x == panel.GetCurrentOptions().Length * 2)
+            SelectOption(panel, x);
+            if (x == GetCurrentOptions(panel).Length * 2)
             {
                 panel.respawnDetailText.text = "使用复活币重新部署描述".Translate();
                 panel.respawnNextText.text = "下次重新部署消耗不会增加".Translate();
@@ -3087,11 +3085,11 @@ namespace DSP_Battle
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(UIDeathPanel), "UpdatePropertyGroup")]
-        public static bool UIDeathPanelUpdatePropertyGroupPostPatch(ref UIDeathPanel __instance)
+        public static bool UIDeathPanelUpdatePropertyGroupPostPatch(ref UIDeathPanel __instance, PlayerAction_Death ___actionDeath)
         {
             if (GameMain.data.gameDesc.isSandboxMode)
                 return false;
-            if (__instance.seletedOption % PlayerAction_Death.kRespawnCostsCount < __instance.GetCurrentOptions().Length)
+            if (___actionDeath.selectedRespawnOption % PlayerAction_Death.kRespawnCostsCount < GetCurrentOptions(__instance).Length)
                 return true;
 
             __instance.propertyRect.gameObject.SetActive(true);
@@ -3112,8 +3110,9 @@ namespace DSP_Battle
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(UIDeathPanel), "OnReassembleButtonClick")]
-        public static bool OnReassembleButtonClickPrePatch(ref UIDeathPanel __instance)
+        public static bool OnReassembleButtonClickPrePatch(ref UIDeathPanel __instance, PlayerAction_Death ___actionDeath)
         {
+            if (MP.IsClient && Transactions.WaitingForRevive) return false;
             if (UIStarmap.isChangingToMilkyWay)
             {
                 return false;
@@ -3122,21 +3121,28 @@ namespace DSP_Battle
             {
                 return true;
             }
-            if (__instance.seletedOption % PlayerAction_Death.kRespawnCostsCount < __instance.GetCurrentOptions().Length)
+            if (___actionDeath.selectedRespawnOption % PlayerAction_Death.kRespawnCostsCount < GetCurrentOptions(__instance).Length)
             {
                 Relic.isUsingResurrectCoin = false;
                 return true;
             }
+            if (MP.IsClient)
+            {
+                Transactions.Revive(___actionDeath, 2);
+                return false;
+            }
+            if (Relic.resurrectCoinCount <= 0) return false;
             Relic.isUsingResurrectCoin = true;
             GameMain.data.mainPlayer.deathCount--;
-            __instance.actionDeath.Respawn(2);
+            ___actionDeath.Respawn(2);
             return false;
         }
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(UIDeathPanel), "OnRedeployButtonClick")]
-        public static bool OnRedeployButtonClickPrePatch(ref UIDeathPanel __instance)
+        public static bool OnRedeployButtonClickPrePatch(ref UIDeathPanel __instance, PlayerAction_Death ___actionDeath)
         {
+            if (MP.IsClient && Transactions.WaitingForRevive) return false;
             if (UIStarmap.isChangingToMilkyWay)
             {
                 return false;
@@ -3145,20 +3151,27 @@ namespace DSP_Battle
             {
                 return true;
             }
-            if (__instance.seletedOption % PlayerAction_Death.kRespawnCostsCount < __instance.GetCurrentOptions().Length)
+            if (___actionDeath.selectedRespawnOption % PlayerAction_Death.kRespawnCostsCount < GetCurrentOptions(__instance).Length)
             {
                 Relic.isUsingResurrectCoin = false;
                 return true;
             }
+            if (MP.IsClient)
+            {
+                Transactions.Revive(___actionDeath, 3);
+                return false;
+            }
+            if (Relic.resurrectCoinCount <= 0) return false;
             Relic.isUsingResurrectCoin = true;
             GameMain.data.mainPlayer.deathCount--;
-            __instance.actionDeath.Respawn(3);
+            ___actionDeath.Respawn(3);
             return false;
         }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIDeathPanel), "_OnUpdate")]
-        public static void UIDeathPenalOnUpdatePostPatch(ref UIDeathPanel __instance)
+        public static void UIDeathPenalOnUpdatePostPatch(ref UIDeathPanel __instance,
+            List<Text> ___costTexts, List<UIButton> ___respawnOptionButtons)
         {
             if (DSPGame.GameDesc.isSandboxMode)
                 return;
@@ -3179,17 +3192,12 @@ namespace DSP_Battle
                     Relic.respawnTitleText.transform.Find("tip-button").localPosition = new Vector3(70, -30, 0);
                 }
             }
-            if (__instance.respawnOptionButtons.Count > __instance.GetCurrentOptions().Length * 2)
+            int first = GetCurrentOptions(__instance).Length * 2;
+            if (___respawnOptionButtons.Count < first + 2 || ___costTexts.Count < 2) return;
+            for (int i = 0; i < 2; i++)
             {
-                if (__instance.respawnOptionButtons[__instance.GetCurrentOptions().Length * 2].isPointerEnter)
-                    __instance.costTexts[__instance.costTexts.Count - 2].text = $"1/{Relic.resurrectCoinCount}";
-                else
-                    __instance.costTexts[__instance.costTexts.Count - 2].text = $"1";
-
-                if (__instance.respawnOptionButtons[__instance.GetCurrentOptions().Length * 2 + 1].isPointerEnter)
-                    __instance.costTexts[__instance.costTexts.Count - 1].text = $"1/{Relic.resurrectCoinCount}";
-                else
-                    __instance.costTexts[__instance.costTexts.Count - 1].text = $"1";
+                bool hovered = ___respawnOptionButtons[first + i]._isPointerEnter;
+                ___costTexts[___costTexts.Count - 2 + i].text = hovered ? $"1/{Relic.resurrectCoinCount}" : "1";
             }
         }
 
@@ -3197,6 +3205,12 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(PlayerAction_Death), "SettleRespawnCost")]
         public static bool SettleRespawnCostPrePatch()
         {
+            if (MP.IsClient)
+            {
+                bool approved = Relic.isUsingResurrectCoin;
+                Relic.isUsingResurrectCoin = false;
+                return !approved;
+            }
             if (Relic.resurrectCoinCount > 0 && Relic.isUsingResurrectCoin)
             {
                 Relic.isUsingResurrectCoin = false;
@@ -3217,8 +3231,8 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(Mecha), "GameTick")]
         public static void MechaGameTickPostPatch(Mecha __instance, long time, float dt)
         {
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MetaDrive);
+            using var mainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var metaDrive = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MetaDrive);
             if (Relic.HaveRelic(3, 15))
             {
                 __instance.lab.GameTick(time, dt);
@@ -3226,8 +3240,6 @@ namespace DSP_Battle
                 __instance.lab.GameTick(time, dt);
                 __instance.lab.GameTick(time, dt);
             }
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MetaDrive);
         }
 
         // relic 3-17 在Rank.AddExp内实现
@@ -3355,54 +3367,41 @@ namespace DSP_Battle
             }
         }
 
-        /// <summary>
-        /// relic 4-3
-        /// </summary>
+        private static ModContext proliferatorMod;
+
+        internal static void RegisterProliferators(ModContext mod)
+        {
+            proliferatorMod = mod;
+            // 4-3 只增加相对原版曲线的差值，其他模组的加成仍参与聚合。
+            void RelicBonus(ProliferatorMetric metric, double first, double second, double third, double rest)
+            {
+                var values = new[] { first, second, third };
+                for (int i = 0; i < values.Length; i++)
+                    mod.ProliferatorModifier($"relic.{metric}.{i + 1}", metric, ProliferatorModifierKind.AddBonus,
+                        values[i], i + 1, isEnabled: () => Relic.HaveRelic(4, 3));
+                mod.ProliferatorModifierRange($"relic.{metric}.4", metric, ProliferatorModifierKind.AddBonus,
+                    rest, 4, 10, isEnabled: () => Relic.HaveRelic(4, 3));
+            }
+            RelicBonus(ProliferatorMetric.ExtraProduct, 0.125, 0.100, 0.125, 0.150);
+            RelicBonus(ProliferatorMetric.SpeedUp, -0.050, -0.150, -0.250, -0.250);
+        }
+
         public static void RefreshCargoAccIncTable()
         {
-            double incMilliBonusByAP = SkillPoints.skillValuesL[6] / 100.0 * SkillPoints.skillLevelL[6];
-            int incBonusByAP = (int)(incMilliBonusByAP * 1000);
-            double accMilliBonusByAP = SkillPoints.skillValuesL[7] / 100.0 * SkillPoints.skillLevelL[7];
-            int accBonusByAP = (int)(accMilliBonusByAP * 1000);
-            double powerMilliBonusByAP = SkillPoints.skillValuesL[8] / 100.0 * SkillPoints.skillLevelL[8];
-            int powerBonusByAP = (int)(powerMilliBonusByAP * 1000);
-
-            if (Relic.HaveRelic(4, 3))
+            // 同名修饰器替换旧值，读档、加点和重置都从当前等级重算。
+            void ApplySkill(int skill, ProliferatorMetric metric)
             {
-                Cargo.incTable = new int[] { 0, 250, 300, 350, 400, 425, 450, 475, 500, 525, 550 };
-                Cargo.incTableMilli = new double[] { 0.0, 0.250, 0.300, 0.350, 0.400, 0.425, 0.450, 0.475, 0.500, 0.525, 0.550 };
-                Cargo.accTable = new int[] { 0, 200, 350, 500, 750, 1000, 1250, 1500, 1750, 2000, 2250 };
-                Cargo.accTableMilli = new double[] { 0.0, 0.200, 0.350, 0.500, 0.750, 1.000, 1.250, 1.500, 1.750, 2.000, 2.250 };
+                double bonus = SkillPoints.skillValuesL[skill] * SkillPoints.skillLevelL[skill] / 100.0;
+                for (int level = 1; level < 4; level++)
+                    proliferatorMod.ProliferatorModifier($"skill.{metric}.{level}", metric, ProliferatorModifierKind.AddBonus,
+                        bonus * level / 4, level);
+                proliferatorMod.ProliferatorModifierRange($"skill.{metric}.4", metric, ProliferatorModifierKind.AddBonus,
+                    bonus, 4, 10);
             }
-            else
-            {
-                Cargo.incTable = new int[] { 0, 125, 200, 225, 250, 275, 300, 325, 350, 375, 400 };
-                Cargo.incTableMilli = new double[] { 0.0, 0.125, 0.200, 0.225, 0.250, 0.275, 0.300, 0.325, 0.350, 0.375, 0.400 };
-                Cargo.accTable = new int[] { 0, 250, 500, 750, 1000, 1250, 1500, 1750, 2000, 2250, 2500 };
-                Cargo.accTableMilli = new double[] { 0.0, 0.250, 0.500, 0.750, 1.000, 1.250, 1.500, 1.750, 2.000, 2.250, 2.500 };
-            }
-
-            Cargo.powerTable = new int[] { 0, 300, 700, 1100, 1500, 1900, 2300, 2700, 3100, 3500, 3900 };
-            Cargo.powerTableRatio = new double[] { 1.0, 1.3, 1.7, 2.1, 2.5, 2.9, 3.3, 3.7, 4.1, 4.5, 4.9 };
-
-            for (int i = 1; i < 4; i++)
-            {
-                Cargo.incTable[i] += incBonusByAP / 4 * i;
-                Cargo.incTableMilli[i] += incMilliBonusByAP / 4.0 * i;
-                Cargo.accTable[i] += accBonusByAP / 4 * i;
-                Cargo.accTableMilli[i] += accMilliBonusByAP / 4.0 * i;
-                Cargo.powerTable[i] += powerBonusByAP / 4 * i;
-                Cargo.powerTableRatio[i] += powerMilliBonusByAP / 4.0 * i;
-            }
-            for (int i = 4; i < Cargo.incTable.Length; i++)
-            {
-                Cargo.incTable[i] += incBonusByAP;
-                Cargo.incTableMilli[i] += incMilliBonusByAP;
-                Cargo.accTable[i] += accBonusByAP;
-                Cargo.accTableMilli[i] += accMilliBonusByAP;
-                Cargo.powerTable[i] += powerBonusByAP;
-                Cargo.powerTableRatio[i] += powerMilliBonusByAP;
-            }
+            ApplySkill(6, ProliferatorMetric.ExtraProduct);
+            ApplySkill(7, ProliferatorMetric.SpeedUp);
+            ApplySkill(8, ProliferatorMetric.PowerUsage);
+            Proliferators.Refresh();
         }
 
         /// <summary>
@@ -3435,7 +3434,6 @@ namespace DSP_Battle
         public static void AddNotDFTechHash(long hashPoint)
         {
             GameHistoryData history = GameMain.history;
-            bool flag = true;
             int num = history.currentTech;
             if (num <= 0)
                 return;
@@ -3465,6 +3463,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(UITurretWindow), "OnTurretIdChange")]
         public static void PutOneAmmoOnTurrentWindowOpen(ref UITurretWindow __instance)
         {
+            if (MP.IsClient) return;
             if (!Relic.HaveRelic(0, 6))
             { 
                 return; 
@@ -3493,7 +3492,7 @@ namespace DSP_Battle
                         {
                             int handCount = __instance.player.inhandItemCount;
                             int handInc = __instance.player.inhandItemInc;
-                            int inc = __instance.split_inc(ref handCount, ref handInc, 1);
+                            int inc = SplitInc(ref handCount, ref handInc, 1);
 
                             __instance.player.AddHandItemCount_Unsafe(-1);
                             __instance.player.SetHandItemInc_Unsafe(__instance.player.inhandItemInc - inc);
@@ -3520,7 +3519,7 @@ namespace DSP_Battle
                         {
                             int oriCount = playerPackage.grids[i].count;
                             int oriInc = playerPackage.grids[i].inc;
-                            int inc = __instance.split_inc(ref oriCount, ref oriInc, 1);
+                            int inc = SplitInc(ref oriCount, ref oriInc, 1);
                             playerPackage.grids[i].count--;
                             playerPackage.grids[i].inc -= inc;
                             ptr.itemId = (short)array[j];
