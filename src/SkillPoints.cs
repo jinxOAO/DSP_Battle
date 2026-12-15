@@ -328,6 +328,7 @@ namespace DSP_Battle
         public static void IntoOtherSave()
         {
             InitBeforeLoad();
+            RefreshCargoAccIncTable();
         }
     }
 }

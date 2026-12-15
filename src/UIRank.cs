@@ -20,8 +20,6 @@ namespace DSP_Battle
         public static Text rankText;
         public static Text expText;
         public static Text attentionMarkText;
-        static string color1Left = "<color=#c2853d>";
-        static string colorRight = "</color>";
         public static Text promotionNoticeMainText = null;
         public static Text promotionNoticeSubText = null;
         public static UIButton uiBtn = null;
@@ -174,7 +172,7 @@ namespace DSP_Battle
             {
                 uiBtn.OnPointerExit(null);
                 uiBtn.OnPointerEnter(null);
-                uiBtn.enterTime = 1;
+                Utils.EnterTime(uiBtn) = 1;
             }
 
             if (Rank.rank > 10)
@@ -270,7 +268,7 @@ namespace DSP_Battle
             {
                 float expProp = Rank.exp * 1.0f / Configs.expToNextRank[Rank.rank];
                 expBarImg.fillAmount = expProp < 1 ? expProp : 1;
-                if (uiBtn.tip != null && uiBtn.tipShowing)
+                if (uiBtn.tipShowing)
                 {
                     expText.text = Rank.exp.ToString() + " / " + Configs.expToNextRank[Rank.rank].ToString();
                 }

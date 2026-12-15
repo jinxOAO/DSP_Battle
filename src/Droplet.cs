@@ -72,8 +72,8 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void GameData_GameTick(long frameCounter)
         {
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.Droplet);
+            using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var sampleDroplet = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.Droplet);
 
             enemySorter.GameTick(frameCounter, !noDropletWorking);
             // 计算当前舰队配置中有多少水滴已经填充，然后设置正确的dropletPool中的水滴状态
@@ -167,8 +167,6 @@ namespace DSP_Battle
                     dropletPool[i].CheckBullet(); //游荡而又没有实体的子弹强行返回机甲
             }
 
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.Droplet);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
         }
 
         public static int RefreshDropletNum()
@@ -233,16 +231,16 @@ namespace DSP_Battle
                 int inc;
                 if (bonusDamageLimit < 2000000000)
                 {
-                    if (GameMain.mainPlayer.package.TakeItem(9511, 1, out inc) > 0) //拿到了
+                    if (GameMain.mainPlayer.package.TakeItem(BattleProtos.DropletId, 1, out inc) > 0) //拿到了
                     {
                         Interlocked.Add(ref bonusDamageLimit, Relic.dropletDamageLimitGrowth);
                     }
                     else if (GameMain.mainPlayer.deliveryPackage != null)
                     {
-                        int itemId = 9511;
+                        int itemId = BattleProtos.DropletId;
                         int count = 1;
                         GameMain.mainPlayer.deliveryPackage.TakeItems(ref itemId, ref count, out inc); // 从物流背包拿
-                        if (itemId == 9511 && count >= 1)
+                        if (itemId == BattleProtos.DropletId && count >= 1)
                         {
                             Interlocked.Add(ref bonusDamageLimit, Relic.dropletDamageLimitGrowth);
                         }
@@ -269,12 +267,12 @@ namespace DSP_Battle
                 {
                     UIRelic.relicSlotUIBtns[slotNum].OnPointerExit(null);
                     UIRelic.relicSlotUIBtns[slotNum].OnPointerEnter(null);
-                    UIRelic.relicSlotUIBtns[slotNum].enterTime = 1;
+                    Utils.EnterTime(UIRelic.relicSlotUIBtns[slotNum]) = 1;
                 }
                 try
                 {
                     int width = (int)Math.Log10(bonusDamage / 100) * 12 + 200;
-                    Utils.UIItemUp(9514, Relic.dropletDamageGrowth / 100, width, bonusDamage / 100);
+                    Utils.UIItemUp(BattleProtos.DamagePopupId, Relic.dropletDamageGrowth / 100, width, bonusDamage / 100);
                 }
                 catch (Exception)
                 { }
@@ -462,12 +460,6 @@ namespace DSP_Battle
                 if (newMaxt < 0.036f) newMaxt = 0.036f;
                 for (int i = 0; i < bulletIds.Length; i++)
                 {
-                    if (false) //无敌人的悬停状态只渲染一个
-                    {
-                        beginUPos = new VectorLF3(0, 0, 0);
-                        endUPos = new VectorLF3(1, 2, 3);
-                        beginLPos = new Vector3(9999, 9998, 9997);
-                    }
                     bulletIds[i] = swarm.AddBullet(new SailBullet
                     {
                         maxt = newMaxt,

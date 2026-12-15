@@ -1,14 +1,8 @@
 ﻿using HarmonyLib;
-using MoreMegaStructure;
 using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
-using static UnityEngine.Random;
 
 namespace DSP_Battle
 {
@@ -90,53 +84,12 @@ namespace DSP_Battle
 
         public static void CheckAutoFire()
         {
-            if (autoFireEnabled)
-            {
-                MoreMegaStructure.StarCannon.starCannonStarIndex = MoreMegaStructure.MoreMegaStructure.GetStarCannonBuiltIndex();
-                MoreMegaStructure.StarCannon.RefreshStarCannonProperties();
-                if (MoreMegaStructure.StarCannon.starCannonStarIndex < 0)
-                {
-                    return;
-                }
-                if (MoreMegaStructure.StarCannon.starCannonLevel <= 0)
-                {
-                    return;
-                }
-                if (MoreMegaStructure.StarCannon.state == EStarCannonState.Standby) // 准备开火
-                {
-                    bool canFire = false;
-
-                    if (AssaultController.assaultHives.Count > 0)
-                    {
-                        MoreMegaStructure.StarCannon.currentTargetStarIndex = AssaultController.assaultHives[0].starIndex;
-                        if (MoreMegaStructure.StarCannon.currentTargetStarIndex == MoreMegaStructure.StarCannon.starCannonStarIndex)
-                        {
-                            MoreMegaStructure.StarCannon.currentTargetStarIndex = 0;
-                            return;
-                        }
-                        StarData targetStar = GameMain.galaxy.StarById(MoreMegaStructure.StarCannon.currentTargetStarIndex + 1);
-                        if(targetStar != null && targetStar.displayName.Trim().ToLower().EndsWith("#n")) // 被玩家在末尾标记的#n星系不会被自动瞄准
-                        {
-                            MoreMegaStructure.StarCannon.currentTargetStarIndex = 0;
-                            return;
-                        }
-
-                        SkillTarget currentTarget = MoreMegaStructure.StarCannon.SearchNextTarget();
-                        MoreMegaStructure.StarCannon.priorTargetHiveOriAstroId = currentTarget.astroId;
-                        MoreMegaStructure.StarCannon.currentTargetIds = new List<int>();
-
-                        if (MoreMegaStructure.StarCannon.CheckAndSearchAllTargets())
-                            canFire = true;
-                    }
-
-                    if (canFire)
-                    {
-                        MoreMegaStructure.StarCannon.StartAiming();
-                    }
-                }
-            }
+            if (!autoFireEnabled || AssaultController.assaultHives.Count == 0) return;
+            int target = AssaultController.assaultHives[0].starIndex;
+            var star = GameMain.galaxy.StarById(target + 1);
+            if (star == null || star.displayName.TrimEnd().EndsWith("#N", StringComparison.OrdinalIgnoreCase)) return;
+            DspBattlePlugin.Battle.TryFire(target);
         }
-
 
         public static void Export(BinaryWriter w)
         {

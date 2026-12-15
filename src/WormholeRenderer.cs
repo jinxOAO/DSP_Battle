@@ -1,12 +1,8 @@
-﻿using Compressions;
-using HarmonyLib;
+﻿using HarmonyLib;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
-using xiaoye97;
 
 namespace DSP_Battle
 {
@@ -25,8 +21,8 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(UniverseSimulator), "OnGameLoaded")]
         public static void UniverseSimulator_OnGameLoaded(ref UniverseSimulator __instance)
         {
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.DrawCall);
+            using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var sampleDrawCall = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.DrawCall);
             for (int i = 0; i < 32; ++i)
             {
                 if (simulator[i] != null) UnityEngine.Object.Destroy(simulator[i].gameObject);
@@ -52,8 +48,6 @@ namespace DSP_Battle
 
             }
             lastWaveState = -1;
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.DrawCall);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
         }
 
         private static int lastWaveState = -1;
@@ -62,8 +56,8 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(UniverseSimulator), "GameTick")]
         public static void UniverseSimulator_GameTick(ref UniverseSimulator __instance, double time)
         {
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.DrawCall);
+            using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var sampleDrawCall = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.DrawCall);
             if (Configs.combatState == 0 || AssaultController.assaultHives == null || AssaultController.assaultHives.Count <= 0)
             {
                 if (lastWaveState != Configs.combatState)
@@ -75,8 +69,6 @@ namespace DSP_Battle
                     }
                     lastWaveState = Configs.combatState;
                 }
-                MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.DrawCall);
-                MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
                 return;
             }
             //if (lastWaveState != 2 && Configs.combatState == 2)
@@ -129,8 +121,6 @@ namespace DSP_Battle
             }
 
             lastWaveState = Configs.combatState;
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.DrawCall);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
         }
 
         [HarmonyPostfix]
@@ -142,8 +132,8 @@ namespace DSP_Battle
                 return;
             }
 
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.DrawCall);
+            using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var sampleDrawCall = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.DrawCall);
             Vector3 viewport = GameCamera.main.WorldToViewportPoint(__instance.transform.position);
             var distance = (__instance.starData.uPosition - playerUPos).magnitude;
             bool active = distance <= 40000 * 8 && (distance <= 2000 || (viewport.z > 0 && viewport.x > -0.1 && viewport.x < 1.1 && viewport.y > -0.1 && viewport.y < 1.1));
@@ -155,8 +145,6 @@ namespace DSP_Battle
             }
             if (!active)
             {
-                MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.DrawCall);
-                MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
                 return;
             }
 
@@ -196,8 +184,6 @@ namespace DSP_Battle
             }
 
             __instance.blackRenderer.transform.localScale = Vector3.one * (__instance.solidRadius * 2f);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.DrawCall);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
         }
 
         private static int lastWaveState2 = -1;
@@ -206,8 +192,8 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(UIStarmap), "CreateAllStarUIs")]
         public static void UIStarmap_CreateAllStarUIs(ref UIStarmap __instance)
         {
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.DrawCall);
+            using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var sampleDrawCall = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.DrawCall);
             for (var i = 0; i < 32; ++i)
             {
                 if (uiStar[i] != null)
@@ -230,8 +216,6 @@ namespace DSP_Battle
             }
 
             lastWaveState2 = -1;
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.DrawCall);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
 
         }
 
@@ -239,8 +223,8 @@ namespace DSP_Battle
         //[HarmonyPatch(typeof(UIStarmap), "_OnUpdate")] // 注释掉这个是因为星图ui界面的黑洞会挡住黑雾巢穴的鼠标选取，即使更改gameobject的顺序也没办法
         public static void UIStarmap_OnUpdate(ref UIStarmap __instance)
         {
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.DrawCall);
+            using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var sampleDrawCall = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.DrawCall);
             if (AssaultController.assaultHives != null && AssaultController.assaultHives.Count >= 0)
             {
                 for (int i = 0; i < AssaultController.assaultHives.Count; i++)
@@ -286,8 +270,6 @@ namespace DSP_Battle
             }
             
             lastWaveState2 = Configs.combatState;
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.DrawCall);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
         }
 
         [HarmonyPostfix]
@@ -296,31 +278,27 @@ namespace DSP_Battle
         {
             if (Configs.combatState == 0 || AssaultController.assaultHives == null || AssaultController.assaultHives.Count <= 0) return;
 
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.DrawCall);
+            using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var sampleDrawCall = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.DrawCall);
             for (var i = 0; i < AssaultController.assaultHives.Count; ++i) uiStar[i].starObject._LateUpdate();
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.DrawCall);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
         }
 
         private static void CopyBlackHoleData()
         {
             if (starData[0] != null) return;
 
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.DrawCall);
+            using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var sampleDrawCall = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.DrawCall);
             StarData data = GameMain.galaxy.stars.Where(e => e.type == EStarType.BlackHole).First();
             for (var i = 0; i < 32; ++i)
             {
-                starData[i] = data.Copy();
+                starData[i] = Utils.ShallowCopy(data);
                 starData[i].planetCount = 0;
                 starData[i].planets = new PlanetData[] { };
                 starData[i].id = -1;
                 starData[i].index = i;
                 starData[i].radius = 1f;
             }
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.DrawCall);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
         }
     }
 }

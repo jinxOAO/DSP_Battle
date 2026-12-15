@@ -364,7 +364,7 @@ namespace DSP_Battle
                         // 并立即更改按钮颜色
                         if (oldRed != plusUIButtonsL[i].transitions[j].mouseoverColor.r)
                         {
-                            if (plusUIButtonsL[i].isPointerEnter)
+                            if (plusUIButtonsL[i]._isPointerEnter)
                                 plusUIButtonsL[i].gameObject.GetComponent<Image>().color = plusUIButtonsL[i].transitions[j].mouseoverColor;
                             else
                                 plusUIButtonsL[i].gameObject.GetComponent<Image>().color = plusUIButtonsL[i].transitions[j].normalColor;
@@ -385,7 +385,7 @@ namespace DSP_Battle
                         }
                         if (oldRed1 != minusUIButtonsL[i].transitions[j].mouseoverColor.r)
                         {
-                            if (minusUIButtonsL[i].isPointerEnter)
+                            if (minusUIButtonsL[i]._isPointerEnter)
                                 minusUIButtonsL[i].gameObject.GetComponent<Image>().color = minusUIButtonsL[i].transitions[j].mouseoverColor;
                             else
                                 minusUIButtonsL[i].gameObject.GetComponent<Image>().color = minusUIButtonsL[i].transitions[j].normalColor;
@@ -421,7 +421,7 @@ namespace DSP_Battle
                         // 并立即更改按钮颜色
                         if (oldRed != plusUIButtonsR[i].transitions[j].mouseoverColor.r)
                         {
-                            if (plusUIButtonsR[i].isPointerEnter)
+                            if (plusUIButtonsR[i]._isPointerEnter)
                                 plusUIButtonsR[i].gameObject.GetComponent<Image>().color = plusUIButtonsR[i].transitions[j].mouseoverColor;
                             else
                                 plusUIButtonsR[i].gameObject.GetComponent<Image>().color = plusUIButtonsR[i].transitions[j].normalColor;
@@ -442,7 +442,7 @@ namespace DSP_Battle
                         }
                         if (oldRed1 != minusUIButtonsR[i].transitions[j].mouseoverColor.r)
                         {
-                            if (minusUIButtonsR[i].isPointerEnter)
+                            if (minusUIButtonsR[i]._isPointerEnter)
                                 minusUIButtonsR[i].gameObject.GetComponent<Image>().color = minusUIButtonsR[i].transitions[j].mouseoverColor;
                             else
                                 minusUIButtonsR[i].gameObject.GetComponent<Image>().color = minusUIButtonsR[i].transitions[j].normalColor;

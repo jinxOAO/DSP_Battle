@@ -1,18 +1,17 @@
 ﻿using HarmonyLib;
-using rail;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics.Eventing.Reader;
 using System.IO;
 using System.Linq;
-using System.Security.Permissions;
-using UnityEngine;
 
 namespace DSP_Battle
 {
     public static class AssaultController
     {
+        private delegate int AddEnemy(SpaceSector sector, ref EnemyData enemy, EnemyDFHiveSystem hive, int builderIndex, bool isPreview);
+        private static readonly AddEnemy AddEnemyDataWithComponents = AccessTools.MethodDelegate<AddEnemy>(
+            AccessTools.Method(typeof(SpaceSector), "AddEnemyDataWithComponents"));
+
         // 存档内容
         public static bool voidInvasionEnabled = false; // 入侵逻辑是否已开启
         public static int difficulty = 2;
@@ -85,8 +84,8 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void LogicTick(long frameCounter)
         {
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.Assault);
+            using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var sampleAssault = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.Assault);
 
             // 一定条件下，开启新入侵
             if (voidInvasionEnabled && assaultHives.Count == 0 && frameCounter % 3600 == 0)
@@ -147,8 +146,6 @@ namespace DSP_Battle
             }
             PostLogicTick(frameCounter);
             // SpaceSector.PrefabDescByModelIndex[lancerModelIndex].unitMarchMovementSpeed = oriLancerMarchMovementSpeed * speedRatio;
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.Assault);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
         }
 
         /// <summary>
@@ -174,8 +171,7 @@ namespace DSP_Battle
             }
             if (removeAll)
             {
-                if(!MP.clientBlocker) // 客机只能等待主机的入侵结束信号，才能执行入侵结束逻辑
-                    OnAssaultEnd();
+                OnAssaultEnd();
             }
         }
 
@@ -288,8 +284,6 @@ namespace DSP_Battle
 
         public static void InitNewAssault(int starIndex = -1)
         {
-            if (MP.clientBlocker) // 多人模式客户端不允许产生新的进攻
-                return;
             // 如果starIndex 为负 根据能量水平 选择一个恒星系
             if (starIndex < 0)
             {
@@ -398,7 +392,6 @@ namespace DSP_Battle
             Configs.wavePerStar[starIndex]++;
             //Utils.Log($"Initing new void invasion in star index {starIndex}.");
             UIAssaultAlert.tipRefreshCounter = UIAssaultAlert.tipRefreshCounterResetValue;
-            MP.Sync(EDataType.CallOnAssaultInited);
         }
 
         public static void InitModifiers(int waveCountTotal, int waveCountCur)
@@ -473,7 +466,6 @@ namespace DSP_Battle
 
         public static void OnAssaultEnd()
         {
-            MP.Sync(EDataType.CallOnAssaultEndSettleStart);
             assaultActive = false;
             modifierEnabled = false;
 
@@ -726,7 +718,7 @@ namespace DSP_Battle
                         enemyData.stateFlags = 0;
                         enemyData.pos = ptr.pos;
                         enemyData.rot = ptr.rot;
-                        GameMain.spaceSector.AddEnemyDataWithComponents(ref enemyData, hive, 1, false);
+                        AddEnemyDataWithComponents(GameMain.spaceSector, ref enemyData, hive, 1, false);
                     }
                     hive.isEmpty = false;
                 }
@@ -776,7 +768,7 @@ namespace DSP_Battle
                     enemyData.stateFlags = 0;
                     enemyData.pos = ptr.pos;
                     enemyData.rot = ptr.rot;
-                    GameMain.spaceSector.AddEnemyDataWithComponents(ref enemyData, hive, 1, false);
+                    AddEnemyDataWithComponents(GameMain.spaceSector, ref enemyData, hive, 1, false);
                 }
                 hive.isEmpty = false; // 靠这个才能让他可在星图界面选中、显示轨道，可以显示左上角预警
             }
@@ -841,7 +833,7 @@ namespace DSP_Battle
             {
                 if (__instance.expf != 0 || __instance.expp != 0 || __instance.level != 100)
                 {
-                    __instance.level = 30;
+                    __instance.level = 100;
                     __instance.expf = 0;
                     __instance.expp = 0;
                     __instance.expl = EvolveData.LevelCummulativeExp(100);
@@ -1040,7 +1032,7 @@ namespace DSP_Battle
                     enemyData.stateFlags = 0;
                     enemyData.pos = ptr.pos;
                     enemyData.rot = ptr.rot;
-                    GameMain.spaceSector.AddEnemyDataWithComponents(ref enemyData, hive, 1, false);
+                    AddEnemyDataWithComponents(GameMain.spaceSector, ref enemyData, hive, 1, false);
                 }
                 hive.isEmpty = false; // 靠这个才能让他可在星图界面选中、显示轨道，可以显示左上角预警
             }

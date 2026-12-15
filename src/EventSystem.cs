@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using UnityEngine;
 
 namespace DSP_Battle
 {
@@ -135,9 +134,8 @@ namespace DSP_Battle
             {
                 int reqIndex = proto.decisionRequestNeed[index][i];
                 int fullCode = recorder.requestId[reqIndex];
-                if (fullCode > 10000 && fullCode < 20000)
+                if (EventRecorder.RequestKind(fullCode, out int itemId) == 1)
                 {
-                    int itemId = fullCode - 10000;
                     int needCount = recorder.requestCount[reqIndex];
                     int inc;
                     GameMain.data.mainPlayer.package.TakeTailItems(ref itemId, ref needCount, out inc);
@@ -155,7 +153,7 @@ namespace DSP_Battle
                 }
                 else if (code == 0)
                 {
-                    for (int m = 0; i < recorder.modifier.Length; i++)
+                    for (int m = 0; m < recorder.modifier.Length; m++)
                     {
                         Relic.modifierByEvent[m] = recorder.modifier[m];
                     }
@@ -190,12 +188,7 @@ namespace DSP_Battle
                     recorder.modifier[5] += amount;
                 else if (code == 10)
                 {
-                    if (MoreMegaStructure.StarCannon.time < 0)
-                    {
-                        MoreMegaStructure.StarCannon.time += amount * 60;
-                        if (MoreMegaStructure.StarCannon.time > 0)
-                            MoreMegaStructure.StarCannon.time = 0;
-                    }
+                    DspBattlePlugin.Battle.AdjustCooldown(amount * 60);
                 }
                 else if (code >= 11 && code <= 19)
                 {
@@ -287,8 +280,8 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void OnUpdate()
         {
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.EventSys);
+            using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var sampleEventSys = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.EventSys);
             if (recorder != null && recorder.protoId > 0 && recorder.decodeType > 20)
             {
                 if (recorder.decodeTimeSpend < recorder.decodeTimeNeed)
@@ -302,8 +295,6 @@ namespace DSP_Battle
             }
             RefreshRequestMeetData();
             RefreshProbability();
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.EventSys);
         }
 
 
@@ -359,25 +350,20 @@ namespace DSP_Battle
                 for (int i = 0; i < recorder.requestLen; i++)
                 {
                     int code = recorder.requestId[i];
+                    int kind = EventRecorder.RequestKind(code, out int protoId);
                     if (code <= 0)
                     {
                         recorder.requestMeet[i] = recorder.requestCount[i];
                     }
                     else if (code == 9995)
                         recorder.requestMeet[i] = Rank.rank;
-                    else if (code >= 10000 && code < 20000)
+                    else if (kind == 1)
                     {
-                        int itemId = code - 10000;
-                        recorder.requestMeet[i] = Math.Min(GameMain.mainPlayer.package.GetItemCount(itemId), recorder.requestCount[i]);
+                        recorder.requestMeet[i] = Math.Min(GameMain.mainPlayer.package.GetItemCount(protoId), recorder.requestCount[i]);
                     }
-                    else if (code >= 20000 && code < 30000)
+                    else if (kind == 3 && protoId > 0) // 等于30000是任意科技，不需要每秒更新
                     {
-
-                    }
-                    else if (code > 30000 && code < 40000) // 等于30000是任意科技，不需要每秒更新
-                    {
-                        int techId = code - 30000;
-                        recorder.requestMeet[i] = GameMain.data.history.TechState(techId).curLevel;
+                        recorder.requestMeet[i] = GameMain.data.history.TechState(protoId).curLevel;
                     }
                     else if (code >= 40000 && code < 50000)
                     {
@@ -645,9 +631,9 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(CombatStat), "HandleZeroHp")]
         public static bool ZeroHpInceptor(ref CombatStat __instance, GameData gameData, SkillSystem skillSystem)
         {
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.MainLogic);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.EventSys);
-            MoreMegaStructure.MMSCPU.BeginSample(TCFVPerformanceMonitor.Kill);
+            using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
+            using var sampleEventSys = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.EventSys);
+            using var sampleKill = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.Kill);
             bool hasRecorder = recorder != null && recorder.protoId > 0 && recorder.requestId.Length > 0;
             if (recorder != null && recorder.protoId > 0 && recorder.requestId.Length > 0 || true)
             {
@@ -883,7 +869,7 @@ namespace DSP_Battle
                                     if (Relic.HaveRelic(3, 9))
                                         Interlocked.Add(ref Relic.autoConstructMegaStructurePPoint, 100);
                                 }
-                                else if ((protoId >= 6257 && protoId <= 6260) || protoId == 6264 || protoId == 6265) // 创世之书巨建
+                                else if (src.Compat.CompatManager.IsMegaBuilding(protoId)) // 创世之书巨建
                                 {
                                     if (Relic.HaveRelic(2, 2))
                                         Rank.AddExp(200);
@@ -902,9 +888,6 @@ namespace DSP_Battle
                     }
                 }
             }
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.Kill);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.EventSys);
-            MoreMegaStructure.MMSCPU.EndSample(TCFVPerformanceMonitor.MainLogic);
             return true;
         }
 
@@ -923,36 +906,6 @@ namespace DSP_Battle
                         recorder.requestMeet[i]++;
                     }
                 }
-            }
-        }
-
-        public static void TestIfGroudBaseInited()
-        {
-            if (GameMain.data.localPlanet != null)
-            {
-                EnemyData[] gPool = GameMain.data.localPlanet.factory?.enemyPool;
-                if (gPool != null)
-                {
-                    for (int i = 0; i < (GameMain.data.localPlanet.factory?.enemyCursor ?? 0); i++)
-                    {
-                        ref EnemyData ptr = ref gPool[i];
-
-                        //Utils.Log($"oriAstro is {ptr.originAstroId} and astro is {ptr.astroId}");
-                    }
-                }
-            }
-            return;
-            EnemyData[] pool = GameMain.data.spaceSector.enemyPool;
-            for (int i = 0; i < GameMain.data.spaceSector.enemyCursor; i++)
-            {
-                ref EnemyData ptr = ref pool[i];
-                if (ptr.dfRelayId == 0)
-                    continue;
-
-                EnemyDFHiveSystem[] dfHivesByAstro = GameMain.data.spaceSector.dfHivesByAstro;
-                EnemyDFHiveSystem hive = dfHivesByAstro[ptr.originAstroId - 1000000];
-
-                Utils.Log($"oriAstro is {ptr.originAstroId} and hive astro is {hive.hiveAstroId}");
             }
         }
     }

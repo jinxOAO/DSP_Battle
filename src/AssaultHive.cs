@@ -1,11 +1,7 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
-using static UnityEngine.EventSystems.EventTrigger;
 
 namespace DSP_Battle
 {
@@ -73,7 +69,6 @@ namespace DSP_Battle
         public void CreateOrGetHive()
         {
             hive = GameMain.data.spaceSector.dfHivesByAstro[byAstroIndex];
-            if (MP.clientBlocker) return;
             if(hive == null)
             {
                 int count = 8;
@@ -113,15 +108,8 @@ namespace DSP_Battle
         {
             if (hive == null)
             {
-                if (!MP.clientBlocker)
-                {
-                    state = EAssaultHiveState.Remove;
-                    time = 0;
-                }
-                else
-                {
-                    Utils.Log("null hive, but not removing because you are client.");
-                }
+                state = EAssaultHiveState.Remove;
+                time = 0;
             }
             else if (!hive.isAlive && state != EAssaultHiveState.End && state != EAssaultHiveState.Remove)
             {
@@ -238,10 +226,6 @@ namespace DSP_Battle
                 {
                     AssaultController.NotifyAssaultDetected();
                 }
-                if(CheckIfAllHiveReachedState(EAssaultHiveState.Assemble))
-                {
-                    MP.Sync(EDataType.CallOnAssaultStateSwitch);
-                }
             }
 
         }
@@ -260,7 +244,7 @@ namespace DSP_Battle
             hive.evolve.waveTicks = 0;
             hive.evolve.waveAsmTicks = 0;
 
-            if (time <= 0 && !MP.clientBlocker)
+            if (time <= 0)
             {
                 LaunchAssault();
                 state = EAssaultHiveState.Assault;
@@ -317,10 +301,6 @@ namespace DSP_Battle
                     }
                 }
 
-                if(CheckIfAllHiveReachedState(EAssaultHiveState.Assault))
-                {
-                    MP.Sync(EDataType.CallOnLaunchAllVoidAssault); // 当所有巢穴都发起攻击后，同步spacesector、assaultController以及gamehistory数据
-                }
             }
 
             // 恒星炮自动开火逻辑
@@ -339,7 +319,6 @@ namespace DSP_Battle
                 state = EAssaultHiveState.End;
                 time = 120;
             }
-            if (MP.clientBlocker) return;
 
             if(hive.hasIncomingAssaultingUnit)
             {
@@ -472,8 +451,6 @@ namespace DSP_Battle
                 return;
             //if (GameMain.instance.timei % 4 != listIndex) // 多个巢穴，间隔进行快速建造
             //    return;
-            //if (MP.clientBlocker)
-            //    return;
             ref AnimData[] ptr2 = ref hive.sector.enemyAnimPool;
             if (hive.realized)
             {
@@ -510,8 +487,6 @@ namespace DSP_Battle
 
         void QuickAssemble()
         {
-            //if (MP.clientBlocker)
-            //    return;
             EnemyFormation enemyFormation = hive.forms[0];
             if (enemyFormation.vacancyCount > 0 && enemyFormation.unitCount < assembleNum)
             {
@@ -525,8 +500,6 @@ namespace DSP_Battle
 
         void LaunchAssault()
         {
-            if (MP.clientBlocker)
-                return;
             if (hive != null)
             {
                 hive.hatredAstros.Sort();
@@ -582,17 +555,7 @@ namespace DSP_Battle
                                 TurretComponent[] buffer = factory.defenseSystem.turrets.buffer;
                                 double num5 = 0.0;
                                 Vector3 vector = Vector3.zero;
-                                if (hive._assaultPosByQuadrant == null)
-                                {
-                                    hive._assaultPosByQuadrant = new Vector3[8];
-                                }
-                                else
-                                {
-                                    for (int j = 0; j < 8; j++)
-                                    {
-                                        hive._assaultPosByQuadrant[j] = Vector3.zero;
-                                    }
-                                }
+                                var assaultPosByQuadrant = new Vector3[8];
                                 bool flag3 = false;
                                 for (int k = 1; k < consumerCursor; k++)
                                 {
@@ -621,7 +584,7 @@ namespace DSP_Battle
                                                 }
                                             }
                                             int num8 = ((ptr3.x >= 0f) ? 1 : 0) + ((ptr3.y >= 0f) ? 2 : 0) + ((ptr3.z >= 0f) ? 4 : 0);
-                                            hive._assaultPosByQuadrant[num8] += ptr3 * (float)num6;
+                                            assaultPosByQuadrant[num8] += ptr3 * (float)num6;
                                         }
                                         if (num6 > num5)
                                         {
@@ -647,7 +610,7 @@ namespace DSP_Battle
                                             long num11 = (powerNetwork2.energyServed / 4L + powerNetwork2.energyCapacity / 80L + (long)(ptr5.idleEnergyPerTick / 2) + num10 / 20L) / 2L;
                                             num9 += Math.Sqrt((double)num11 / 500000.0);
                                             int num12 = ((ptr6.x >= 0f) ? 1 : 0) + ((ptr6.y >= 0f) ? 2 : 0) + ((ptr6.z >= 0f) ? 4 : 0);
-                                            hive._assaultPosByQuadrant[num12] += ptr5.powerPoint * (float)num9;
+                                            assaultPosByQuadrant[num12] += ptr5.powerPoint * (float)num9;
                                         }
                                         if (num9 > num5)
                                         {
@@ -664,11 +627,11 @@ namespace DSP_Battle
                                     float num13 = 0f;
                                     for (int m = 0; m < 8; m++)
                                     {
-                                        float magnitude = hive._assaultPosByQuadrant[m].magnitude;
+                                        float magnitude = assaultPosByQuadrant[m].magnitude;
                                         if (magnitude > num13)
                                         {
                                             num13 = magnitude;
-                                            tarPos = hive._assaultPosByQuadrant[m];
+                                            tarPos = assaultPosByQuadrant[m];
                                         }
                                     }
                                     maxHatredPos = vector;
@@ -707,31 +670,11 @@ namespace DSP_Battle
 
         void KillHiveStrcuture(int pbuilderInstId)
         {
-            if (MP.clientBlocker)
-                return;
             int id = pbuilderInstId;
             CombatStat stat = default(CombatStat);
             stat.objectId = id;
             GameMain.spaceSector.KillEnemyFinal(id, ref stat);
         }
-
-        public static bool CheckIfAllHiveReachedState(EAssaultHiveState state)
-        {
-            int length = AssaultController.assaultHives.Count;
-            for (int i = length-1; i >= 0; i--)
-            {
-                if (AssaultController.assaultHives[i] != null)
-                {
-                    EAssaultHiveState cur = AssaultController.assaultHives[i].state;
-                    if(cur < state)
-                    {
-                        return false;
-                    }
-                }
-            }
-            return true;
-        }
-
 
         public void Import(BinaryReader r)
         {

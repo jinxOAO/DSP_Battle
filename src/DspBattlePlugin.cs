@@ -1,45 +1,28 @@
 ﻿using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
-using CommonAPI;
-using CommonAPI.Systems;
-using CommonAPI.Systems.ModLocalization;
-using crecheng.DSPModSave;
+using DSPCore;
+using MoreMegaStructure;
 using DSP_Battle.src.Compat;
 using HarmonyLib;
 using System;
 using System.IO;
-using System.Reflection;
-using System.Security.Cryptography;
 using UnityEngine;
 using UnityEngine.UI;
-using xiaoye97;
-using static UnityEngine.EventSystems.EventTrigger;
 
 namespace DSP_Battle
 {
-    [BepInPlugin("com.ckcz123.DSP_Battle", "DSP_Battle", Configs.versionString)]
-    [BepInDependency(DSPModSavePlugin.MODGUID)]
-    [BepInDependency(CommonAPIPlugin.GUID)]
-    [BepInDependency(LDBToolPlugin.MODGUID)]
-    [BepInDependency(CompatManager.UniverseGenTweak_GUID, BepInDependency.DependencyFlags.SoftDependency)]
-    [BepInDependency(CompatManager.GB_GUID, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInPlugin(GUID, "DSP_Battle", Configs.versionString)]
+    [BepInDependency(DSPCorePlugin.PluginGuid)]
     [BepInDependency("Gnimaerd.DSP.plugin.MoreMegaStructure")]
-    [CommonAPISubmoduleDependency(nameof(ProtoRegistry))]
-    [CommonAPISubmoduleDependency(nameof(TabSystem))]
-    [CommonAPISubmoduleDependency(nameof(LocalizationModule))]
-
-    public class DspBattlePlugin : BaseUnityPlugin, IModCanSave
+    public class DspBattlePlugin : BaseUnityPlugin
     {
         public const string GUID = "com.ckcz123.DSP_Battle";
-        public static string MODID_tab = "DSPBattle";
+        internal static BattleService Battle { get; private set; }
 
         public static System.Random randSeed = new System.Random();
-        public static int pagenum;
         public static ManualLogSource logger;
         private static ConfigFile config;
-        public static ConfigEntry<int> starCannonRenderLevel;
-        public static ConfigEntry<bool> starCannonDirectionReverse;
         public static ConfigEntry<bool> enableBattleBGM;
         public static ConfigEntry<float> battleBGMVolume;
         public static ConfigEntry<int> voidInvasionMaxFrequency;
@@ -62,26 +45,32 @@ namespace DSP_Battle
             logger = Logger;
             config = Config;
             Configs.Init(Config);
-            var pluginfolder = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-            var resources = new ResourceData(GUID, "DSPBattle", pluginfolder);
-            resources.LoadAssetBundle("dspbattletex");
-            ProtoRegistry.AddResource(resources);
-            try
+            var mod = DspCore.Bind(this);
+            if (!Interop.TryGetService<BattleService>(out var battle, BattleService.ServiceId))
+                throw new InvalidOperationException("MoreMegaStructure battle.v1 service is unavailable.");
+            Battle = battle;
+            CompatManager.Init();
+            mod.MountAssetBundle("dspbattletex", BattleProtos.Assets, "assets/dspbattle/");
+            BattleProtos.Register(mod);
+            RelicFunctionPatcher.RegisterProliferators(mod);
+            // 两个模组都完成读档后再应用加成，避免巨构重置会话时清除倍率。
+            Lifecycle.OnAfterLoad(RelicFunctionPatcher.RefreshMegaStructures);
+            Lifecycle.OnNewGame(RelicFunctionPatcher.RefreshMegaStructures);
+            MegaStructures.RegisterSiloAmmoOverride(GUID + ":fortress", StarFortressSilo.SelectRocket);
+            mod.KeyBind(GUID + ":event", "打开解译事件链", "BackQuote", () =>
             {
-                using (ProtoRegistry.StartModLoad(GUID))
-                {
-                    //pagenum = TabSystem.RegisterTab($"{MODID_tab}:{MODID_tab}Tab", new TabData("轨道防御", "Assets/DSPBattle/dspbattletabicon"));
-                    pagenum = MoreMegaStructure.MoreMegaStructure.pagenum;
-                    BattleProtos.pageBias = (pagenum - 2) * 1000;
-                    MoreMegaStructure.MoreMegaStructure.battlePagenum = pagenum;
-                }
-            }
-            catch (Exception)
+                if (!VFInput.inputing) UIEventSystem.OnEventButtonClick();
+            });
+            mod.Text("TCFV.OpenSkills", "打开授权面板", "Open authorization panel");
+            mod.KeyBind(GUID + ":skills", "TCFV.OpenSkills", "L", () =>
             {
-                pagenum = 0;
-            }
-            starCannonRenderLevel = Config.Bind<int>("config", "StarCannonRenderLevel", 2, "[0-3] Higher Level will provide more star cannon effect and particles but might decrease the UPS and FPS when star cannon is firing. 更高的设置会提供更多的恒星炮特效，但可能会在恒星炮开火时降低帧率，反之则可能提高开火时的帧率。");
-            starCannonDirectionReverse = Config.Bind<bool>("config", "starCannonDirectionReverse", false, "Deprecated. 已弃用。");
+                if (!VFInput.inputing) UISkillPointsWindow.Switch();
+            });
+            Saves.Register(GUID, Export, Import, IntoOtherSave, legacyDspModSaveImport: new DspModSaveImport(Import)
+            {
+                BeforeGameImport = _ => Saves.ActivateLegacyProtoIds(GUID, "moddsv")
+            });
+
             enableBattleBGM = Config.Bind<bool>("config", "EnableBattleBGM", true, "Set to false to disable the BGM switching when Icarus is in combat. 设置为false来关闭战斗时的BGM切换。");
             battleBGMVolume = Config.Bind<float>("config", "BattleBGMVolume", 1.0f, "( 0.0 - 2.0 )Control the Battle BGM's volume, will not affect the vanilla game BGM.  控制战斗音乐的音量大小，不会影响游戏默认BGM的音量。最小为0，最大为2.");
             voidInvasionMaxFrequency = Config.Bind<int>("config", "voidInvasionMaxFrequency", 1, "(1,2 or 3) Setting to 2 will ignore the dark fog difficulty, and the minimum interval for void invasion at the end of the game is 10 minutes (as before v3.2.4). Setting to 3 will make it to 5min.    将此项设置为2会无视黑雾难度系数，让游戏末期的进攻间隔最小为10min（如同v3.2.4之前的版本），设置为3则会将最小间隔设置为5min.");
@@ -89,12 +78,8 @@ namespace DSP_Battle
             fastStart = config.Bind<bool>("config", "FastStart", true, "Whether fast start option is enabled by default. 快速开局选项是否默认启用。");
             invasionActiveByDefault = config.Bind<bool>("config", "InvasionActiveByDefault", false, "Whether void invasion option is enabled by default. 虚空入侵选项是否默认启用。");
 
-            MoreMegaStructure.StarCannon.renderLevel = starCannonRenderLevel.Value;
-            MoreMegaStructure.StarCannon.renderLevel = MoreMegaStructure.StarCannon.renderLevel > 3 ? 3 : MoreMegaStructure.StarCannon.renderLevel;
-            MoreMegaStructure.StarCannon.renderLevel = MoreMegaStructure.StarCannon.renderLevel < 0 ? 0 : MoreMegaStructure.StarCannon.renderLevel;
             Configs.enableBattleBGM = enableBattleBGM.Value;
             BattleBGMController.volumeFactor = BattleBGMController.volumeBasic * (float)Maths.Clamp(battleBGMVolume.Value, 0.0f, 2.0f);
-            //EnemyShips.Init();
             Harmony.CreateAndPatchAll(typeof(DspBattlePlugin));
 
             Harmony.CreateAndPatchAll(typeof(BattleProtos));
@@ -124,56 +109,19 @@ namespace DSP_Battle
             Harmony.CreateAndPatchAll(typeof(UIMechaEnergyPatcher));
             Harmony.CreateAndPatchAll(typeof(StarCannonAutoFire));
             Harmony.CreateAndPatchAll(typeof(UITechPatch));
-            if (DFGEliteUnits.enabled)
+            if (DFGEliteUnits.Enabled)
                 Harmony.CreateAndPatchAll(typeof(DFGEliteUnits));
 
-            LDBTool.PreAddDataAction += BattleProtos.AddProtos;
-            LDBTool.PostAddDataAction += BattleProtos.PostEditModelProto;
-            BattleProtos.AddTranslate();
-            //LDBTool.PostAddDataAction += BattleProtos.PostDataAction;
-            BattleProtos.InitEventProtos();
-            TCFVPerformanceMonitor.Awake();
-            EvolveData.levelExps[100] = 2147483647; // 防止出现除以0的错误
-
-            CompatManager.Init();
+            EvolveData.levelExps[100] = int.MaxValue; // 防止出现除以0的错误
         }
 
         public void Start()
         {
             BattleBGMController.InitAudioSources();
-
         }
 
         public void Update()
         {
-            //if (Input.GetKeyDown(KeyCode.Minus) && !GameMain.isPaused && UIRoot.instance?.uiGame?.buildMenu?.currentCategory == 0 && (Configs.nextWaveState == 1 || Configs.nextWaveState == 2))
-            //{
-            //    Configs.nextWaveFrameIndex -= 60 * 60;
-            //}
-            if (Configs.developerMode && Input.GetKeyDown(KeyCode.Z))
-            {
-                //Debug.LogWarning("Z test warning by TCFV");
-                //Debug.Log("Z test log by TCFV");
-                //Debug.LogError("Z error log by TCFV");
-                //EnemyShips.TestDestoryStation();
-                //Rank.AddExp(100000);
-                if (MoreMegaStructure.MoreMegaStructure.curStar != null)
-                {
-                    int starIndex = MoreMegaStructure.MoreMegaStructure.curStar.index;
-                    if (isControlDown)
-                    {
-                        //StarFortress.ConstructStarFortPoint(starIndex, 8037, 10000);
-                        //StarFortress.ConstructStarFortPoint(starIndex, 8038, 10000);
-                        //StarFortress.ConstructStarFortPoint(starIndex, 8039, 10000);
-                    }
-                    else
-                    {
-                        //StarFortress.ConstructStarFortPoint(starIndex, 8037, 743);
-                        //StarFortress.ConstructStarFortPoint(starIndex, 8038, 743);
-                        //StarFortress.ConstructStarFortPoint(starIndex, 8039, 743);
-                    }
-                }
-            }
             if (Input.GetKeyDown(KeyCode.LeftControl) || Input.GetKeyDown(KeyCode.RightControl))
             {
                 isControlDown = true;
@@ -201,17 +149,6 @@ namespace DSP_Battle
             if (Input.GetKeyDown(KeyCode.DownArrow) && UIDevConsole.consoleObj != null && UIDevConsole.consoleObj.activeSelf)
             {
                 DevConsole.NextCommand();
-            }
-            if (Input.GetKeyDown(KeyCode.BackQuote))
-            {
-                if (MoreMegaStructure.MoreMegaStructure.GenesisCompatibility && isControlDown)
-                    UIEventSystem.OnEventButtonClick();
-                else if (!MoreMegaStructure.MoreMegaStructure.GenesisCompatibility)
-                    UIEventSystem.OnEventButtonClick();
-            }
-            if (Input.GetKeyDown(KeyCode.L) && !VFInput.inputing)
-            {
-                UISkillPointsWindow.Switch();
             }
             if(UIRelic.leftSlotsShowing && Input.mouseScrollDelta.y!= 0)
             {
@@ -289,26 +226,6 @@ namespace DSP_Battle
             UIPlanetBombing.OnUpdate();
         }
 
-        
-
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(GameMain), "OnDestroy")]
-        public static void GameMain_onDestroy()
-        {
-            if (config == null) return;
-            try
-            {
-                string configFile = config.ConfigFilePath;
-                string path = Path.Combine(Path.GetDirectoryName(configFile), "LDBTool");
-                if (Directory.Exists(path))
-                {
-                    Directory.Delete(path, true);
-                }
-            }
-            catch (Exception)
-            { }
-        }
-
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIMainMenu), "_OnOpen")]
         public static void UIMainMenu_OnOpen()
@@ -369,16 +286,16 @@ namespace DSP_Battle
             if (logoTexture == null || escLogoTexture == null)
             {
                 var iconstr = DSPGame.globalOption.languageLCID == 2052
-                ? "Assets/DSPBattle/LOGO-cn"
-                : "Assets/DSPBattle/LOGO-en";
+                ? "Assets/DSPBattle/logo-cn"
+                : "Assets/DSPBattle/logo-en";
                 var escIconstr = DSPGame.globalOption.languageLCID == 2052
-                    ? "Assets/DSPBattle/LOGO-cn-c"
-                    : "Assets/DSPBattle/LOGO-en";
-                if (MoreMegaStructure.MoreMegaStructure.GenesisCompatibility)
+                    ? "Assets/DSPBattle/logo-cn-c"
+                    : "Assets/DSPBattle/logo-en";
+                if (CompatManager.GB)
                 {
                     iconstr = DSPGame.globalOption.languageLCID == 2052
-                    ? "Assets/DSPBattle/LOGOGB-cn"
-                    : "Assets/DSPBattle/LOGOGB-en";
+                    ? "Assets/DSPBattle/logogb-cn"
+                    : "Assets/DSPBattle/logogb-en";
                     escIconstr = iconstr;
                     mainLogo.GetComponent<RectTransform>().sizeDelta = new Vector2(600, 250);
                     escLogo.GetComponent<RectTransform>().sizeDelta = new Vector2(600, 250);
@@ -394,19 +311,12 @@ namespace DSP_Battle
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIAbnormalityTip), "_OnInit")]
-        public static void UIAbnormalityTip_OnInit(ref UIAbnormalityTip __instance)
+        public static void UIAbnormalityTip_OnInit(ref UIAbnormalityTip __instance, ref bool ___isWarned, ref bool ___willClose, ref float ___closeDelayTime)
         {
-            __instance.isWarned = true;
-            __instance.willClose = true;
+            ___isWarned = true;
+            ___willClose = true;
             __instance.mainTweener.Play1To0Continuing();
-            __instance.closeDelayTime = 3f;
-        }
-
-        public static void InitStaticDataWhenLoad()
-        {
-            ////////////////////////////////////////////////////////////////////////////////BattleProtos.RewriteTutorialProtosWhenLoad();
-            BattleProtos.EditProtossWhenLoad();
-            MP.InitBlocker();
+            ___closeDelayTime = 3f;
         }
 
         public void Export(BinaryWriter w)
@@ -442,11 +352,10 @@ namespace DSP_Battle
             PlanetBombing.Import(r);
             StarCannonAutoFire.Import(r);
 
-            BattleProtos.ReCheckTechUnlockRecipes();
             BattleProtos.UnlockTutorials();
             BattleBGMController.InitWhenLoad();
 
-            InitStaticDataWhenLoad();
+            BattleProtos.ConfigureDroplet();
 
             if (RendererSphere.dropletSpheres.Count != GameMain.galaxy.starCount) RendererSphere.InitAll();
         }
@@ -467,11 +376,10 @@ namespace DSP_Battle
             PlanetBombing.IntoOtherSave();
             StarCannonAutoFire.IntoOtherSave();
 
-            BattleProtos.ReCheckTechUnlockRecipes();
             BattleProtos.UnlockTutorials();
             BattleBGMController.InitWhenLoad();
 
-            InitStaticDataWhenLoad();
+            BattleProtos.ConfigureDroplet();
 
             if (RendererSphere.dropletSpheres.Count != GameMain.galaxy.starCount) RendererSphere.InitAll();
         }

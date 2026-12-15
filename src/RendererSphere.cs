@@ -1,7 +1,5 @@
 ﻿using HarmonyLib;
-using rail;
 using System.Collections.Generic;
-using System.Security.Cryptography;
 using UnityEngine;
 
 namespace DSP_Battle
@@ -9,6 +7,7 @@ namespace DSP_Battle
     //用于渲染不同颜色的子弹。这里面的bullet默认是没有存档的，因此需要追溯弹道的子弹需要作特殊处理才能使用RendererSphere。
     class RendererSphere
     {
+        private static readonly AccessTools.FieldRef<DysonSwarm, ComputeBuffer> BulletBuffer = AccessTools.FieldRefAccess<DysonSwarm, ComputeBuffer>("bulletBuffer");
         //public static List<DysonSphere> enemySpheres = new List<DysonSphere>();
         public static List<DysonSphere> dropletSpheres = new List<DysonSphere>();
         //public static DysonSphere[] dropletSpheres { get { return GameMain.data.dysonSpheres; } set { } }
@@ -168,16 +167,13 @@ namespace DSP_Battle
                     }
                 }
             }
-            if (swarm.bulletBuffer == null)
+            ref var buffer = ref BulletBuffer(swarm);
+            if (buffer == null || buffer.count != swarm.bulletCapacity)
             {
-                swarm.bulletBuffer = new ComputeBuffer(swarm.bulletCapacity, 112, ComputeBufferType.Default);
+                buffer?.Release();
+                buffer = new ComputeBuffer(swarm.bulletCapacity, 112, ComputeBufferType.Default);
             }
-            if (swarm.bulletBuffer.count != swarm.bulletCapacity)
-            {
-                swarm.bulletBuffer.Release();
-                swarm.bulletBuffer = new ComputeBuffer(swarm.bulletCapacity, 112, ComputeBufferType.Default);
-            }
-            swarm.bulletBuffer.SetData(swarm.bulletPool);
+            buffer.SetData(swarm.bulletPool);
             DeepProfiler.EndSample(-1, -2L);
         }
 

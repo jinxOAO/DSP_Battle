@@ -310,11 +310,7 @@ namespace DSP_Battle
             if (nextMusic >= 0 && nextMusic < musicCnt)
             {
                 //如果之前是原本游戏的BGM，设置淡出
-                if (lastMusic < 0 && BGMController.instance != null && BGMController.instance.musics != null && BGMController.HasBGM(BGMController.instance.playbackIndex))
-                {
-                    BGMController.instance.fadeOutTimes[BGMController.instance.playbackIndex] = 1f;
-                    BGMController.instance.volsTar[BGMController.instance.playbackIndex] = 0;
-                }
+                MuteGameOriBgm(1f);
 
                 fadeOutTime = fade;
                 fadeInTime = fade;
@@ -338,13 +334,18 @@ namespace DSP_Battle
             nextPlayFinishMusic = true;
         }
 
-        public static void MuteGameOriBgm()
+        private static readonly AccessTools.FieldRef<BGMController, int> PlaybackIndex = AccessTools.FieldRefAccess<BGMController, int>("playbackIndex");
+        private static readonly AccessTools.FieldRef<BGMController, float[]> FadeOutTimes = AccessTools.FieldRefAccess<BGMController, float[]>("fadeOutTimes");
+        private static readonly AccessTools.FieldRef<BGMController, float[]> TargetVolumes = AccessTools.FieldRefAccess<BGMController, float[]>("volsTar");
+
+        public static void MuteGameOriBgm(float fadeSeconds = 0f)
         {
-            if (lastMusic < 0 && BGMController.instance != null && BGMController.instance.musics != null && BGMController.HasBGM(BGMController.instance.playbackIndex))
-            {
-                BGMController.instance.fadeOutTimes[BGMController.instance.playbackIndex] = 0f;
-                BGMController.instance.volsTar[BGMController.instance.playbackIndex] = 0;
-            }
+            var controller = BGMController.instance;
+            if (lastMusic >= 0 || controller == null || controller.musics == null) return;
+            int index = PlaybackIndex(controller);
+            if (!BGMController.HasBGM(index)) return;
+            FadeOutTimes(controller)[index] = fadeSeconds;
+            TargetVolumes(controller)[index] = 0;
         }
 
         public static bool atBarEnd(float time, float bpm)

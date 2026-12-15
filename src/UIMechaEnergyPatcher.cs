@@ -1,10 +1,5 @@
 ﻿using HarmonyLib;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Text;
-using System.Threading.Tasks;
 
 namespace DSP_Battle
 {
@@ -14,7 +9,8 @@ namespace DSP_Battle
         public const int guideBombing = 22;
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIMechaEnergy), "EnergyChangeString")]
-        public static void EnergyChangeStringPostPatch(ref UIMechaEnergy __instance, Mecha mecha, int func, ref string __result)
+        public static void EnergyChangeStringPostPatch(ref UIMechaEnergy __instance, Mecha mecha, int func, ref string __result,
+            StringBuilder ___textBuilderW, StringBuilder ___textBuilderW2)
         {
             if (func == 21 || func == 22)
             {
@@ -39,7 +35,7 @@ namespace DSP_Battle
                 {
                     text = "";
                 }
-                StringBuilder stringBuilder = (func < 32) ? __instance.textBuilderW : __instance.textBuilderW2;
+                StringBuilder stringBuilder = (func < 32) ? ___textBuilderW : ___textBuilderW2;
                 StringBuilderUtility.WriteKMG(stringBuilder, 8, num2, true);
                 string text2 = stringBuilder.ToString();
                 if (flag)

@@ -6,15 +6,16 @@ namespace DSP_Battle
 {
     public class DropletFleetPatchers
     {
-        public static int dropletId = 9511;
+        private static readonly AccessTools.FieldRef<UIMechaWindow, int> FleetTabIndex = AccessTools.FieldRefAccess<UIMechaWindow, int>("fleetTabIndex");
+        public static int dropletId => BattleProtos.DropletId;
         public static int fleetConfigId1 = 9; // 紧接着游戏的下一个id应该是6，但是怕游戏后续更新新的舰队组成
         public static int fleetConfigId2 = 10;
 
         public static UIButton[] dropletFleetTypeButtons = new UIButton[2];
         public static ECraftSize dropletSize = (ECraftSize)9;
 
-        private static Sprite dropletInFleetConfig = Resources.Load<Sprite>("Assets/DSPBattle/dropletInFleetConfig");
-        private static Sprite dropletInFleetConfig3 = Resources.Load<Sprite>("Assets/DSPBattle/dropletInFleetConfig3");
+        private static Sprite dropletInFleetConfig = Resources.Load<Sprite>("Assets/DSPBattle/dropletinfleetconfig");
+        private static Sprite dropletInFleetConfig3 = Resources.Load<Sprite>("Assets/DSPBattle/dropletinfleetconfig3");
 
         /// <summary>
         /// 允许水滴放入
@@ -93,7 +94,7 @@ namespace DSP_Battle
 			var _this = __instance;
 			int num = _this.mecha.groundCombatModule.moduleFleets.Length;
 			// 为防止某些mod增加的额外的太空舰队栏位也能选择水滴，限制index为num+8以内
-            if (_this.fleetConfigIndex >= num && _this.fleetConfigIndex < num + 8 && GameMain.data.history.TechUnlocked(1999))
+            if (_this.fleetConfigIndex >= num && _this.fleetConfigIndex < num + 8 && GameMain.data.history.TechUnlocked(BattleProtos.BosonTechId))
 			{
 				int maxNum = Relic.HaveRelic(4, 2) ? 6 : 5;
 				for (int i = 4; i < maxNum; i++)
@@ -146,7 +147,7 @@ namespace DSP_Battle
         public static void OnDropletFleetTypeButtonClick(int obj)
         {
             var _this = UIRoot.instance.uiGame.mechaWindow;
-            if (_this.fleetTabIndex == 1)
+            if (FleetTabIndex(_this) == 1)
             {
                 if (obj == 4)
                     ChangeFleetConfigToDroplet(ref _this.mecha.spaceCombatModule, _this.fleetConfigIndex - _this.mecha.groundCombatModule.moduleFleets.Length, fleetConfigId1, _this.mecha.fighterStorage, _this.mecha.player);
