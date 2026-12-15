@@ -110,6 +110,7 @@ namespace DSP_Battle
 
         public static void ExecuteCommand(string cmd)
         {
+            if (MP.IsClient) return;
             RegNewLine(cmd);
             Print("<color=#ffffff80>>>" + cmd + "</color>");
             string[] param = cmd.Split(' '); // 已确定cmd必定不为空

@@ -778,7 +778,6 @@ namespace DSP_Battle
                 }
                 else
                 {
-                    double rand = Utils.RandDouble();
                     double[] probWeight = Relic.HaveRelic(0, 9) ? Relic.relicTypeProbabilityBuffed : Relic.relicTypeProbability;
                     // relic0-9 五叶草 可以让更高稀有度的遗物刷新概率提高
                     double[] realWeight = new double[] { 0, 0, 0, 0, 0 };

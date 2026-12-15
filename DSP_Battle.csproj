@@ -118,6 +118,13 @@
     <Compile Include="src\EventProto.cs" />
     <Compile Include="src\EventSystem.cs" />
     <Compile Include="src\NebulaCompat\MP.cs" />
+    <Compile Include="src\NebulaCompat\ProductionSync.cs" />
+    <Compile Include="src\NebulaCompat\AssaultSync.cs" />
+    <Compile Include="src\NebulaCompat\BombSync.cs" />
+    <Compile Include="src\NebulaCompat\DropletSync.cs" />
+    <Compile Include="src\NebulaCompat\Bonuses.cs" />
+    <Compile Include="src\NebulaCompat\ProgressSync.cs" />
+    <Compile Include="src\NebulaCompat\Transactions.cs" />
     <Compile Include="src\NewGameOption.cs" />
     <Compile Include="src\PlanetBombing.cs" />
     <Compile Include="src\Rank.cs" />

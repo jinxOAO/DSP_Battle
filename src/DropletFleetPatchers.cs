@@ -268,7 +268,7 @@ namespace DSP_Battle
 						{
 							int ori = Droplets.dropletPool[i].forceLaunchState;
 							Droplets.dropletPool[i].forceLaunchState = 1 - ori;
-							if (ori > 0)
+							if (!MP.IsClient && ori > 0)
 								Droplets.dropletPool[i].Retreat();
 						}
 						//combatModuleComponent.moduleFleets[__instance.fleetIndex].fleetEnabled = !combatModuleComponent.moduleFleets[__instance.fleetIndex].fleetEnabled;
@@ -300,7 +300,7 @@ namespace DSP_Battle
                         for (int i = idx; i < idx + 3; i++)
                         {
                             Droplets.dropletPool[i].forceLaunchState = 0;
-                            Droplets.dropletPool[i].Retreat();
+                            if (!MP.IsClient) Droplets.dropletPool[i].Retreat();
                         }
                     }
                     //combatModuleComponent.moduleFleets[__instance.fleetIndex].fleetEnabled = false;
@@ -350,7 +350,7 @@ namespace DSP_Battle
                             {
                                 int ori = Droplets.dropletPool[i].forceLaunchState;
                                 Droplets.dropletPool[i].forceLaunchState = 1 - ori;
-                                if (ori > 0)
+                                if (!MP.IsClient && ori > 0)
                                     Droplets.dropletPool[i].Retreat();
                             }
                             //combatModuleComponent.moduleFleets[__instance.fleetIndex].fleetEnabled = !combatModuleComponent.moduleFleets[__instance.fleetIndex].fleetEnabled;
@@ -379,7 +379,7 @@ namespace DSP_Battle
                             for (int i = idx; i < idx + 3; i++)
                             {
                                 Droplets.dropletPool[i].forceLaunchState = 0;
-                                Droplets.dropletPool[i].Retreat();
+                                if (!MP.IsClient) Droplets.dropletPool[i].Retreat();
                             }
                             //combatModuleComponent.moduleFleets[__instance.fleetIndex].fleetEnabled = !combatModuleComponent.moduleFleets[__instance.fleetIndex].fleetEnabled;
                             combatModuleComponent.moduleFleets[f].inCommand = false;

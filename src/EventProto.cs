@@ -204,7 +204,9 @@ namespace DSP_Battle
             w.Write(decodeTimeSpend);
         }
 
-        public void Import(BinaryReader r)
+        public void Import(BinaryReader r) => Import(r, false);
+
+        internal void Import(BinaryReader r, bool network)
         {
             protoId = r.ReadInt32();
             lockedStarIndex = r.ReadInt32();
@@ -213,7 +215,7 @@ namespace DSP_Battle
             level = r.ReadInt32();
             requestLen = r.ReadInt32();
             requestId = new int[requestLen];
-            var remap = DSPCore.Saves.CurrentProtoIdRemap;
+            var remap = network ? null : DSPCore.Saves.CurrentProtoIdRemap;
             for (int i = 0; i < requestLen; i++)
             {
                 int code = r.ReadInt32();

@@ -81,6 +81,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void RelicGameTick(long frameCounter)
         {
+            if (MP.IsClient) return;
             if (frameCounter % 60 == 7)
                 RefreshStarsWithMegaStructure();
             if (frameCounter % 60 == 8)
@@ -120,8 +121,11 @@ namespace DSP_Battle
             RelicFunctionPatcher.RefreshMegaStructures();
         }
 
-        public static int AddRelic(int type, int num)
+        public static int AddRelic(int type, int num) => AddRelic(type, num, 0);
+
+        internal static int AddRelic(int type, int num, ushort player)
         {
+            if (MP.IsClient) return 0;
             if (num > 30) return -1; // 序号不存在
             if (type > 4 || type < 0) return -2; // 稀有度不存在
             if ((relics[type] & 1 << num) > 0) return 0; // 已有
@@ -148,8 +152,7 @@ namespace DSP_Battle
             {
                 relics[type] |= 1 << num;
                 GameMain.data.history.UnlockTechUnlimited(BattleProtos.BosonTechId, false);
-                GameMain.data.mainPlayer.TryAddItemToPackage(BattleProtos.DropletId, 3, 0, true);
-                Utils.UIItemUp(BattleProtos.DropletId, 3);
+                Transactions.Grant(player, BattleProtos.DropletId, 3);
             }
             else if (type == 1 && num == 10)
             {
@@ -157,13 +160,11 @@ namespace DSP_Battle
             }
             else if (type == 2 && num == 7)
             {
-                GameMain.history.kineticDamageScale += 0.1f;
-                GameMain.history.blastDamageScale += 0.1f;
-                GameMain.history.energyDamageScale += 0.1f;
+                Bonuses.AddDamage(10, 10, 10);
             }
             else if (type == 2 && num == 15)
             {
-                GameMain.history.blastDamageScale += 0.4f;
+                Bonuses.AddDamage(0, 0, 40);
             }
             else if (type == 3 && num == 5)
             {
@@ -184,7 +185,7 @@ namespace DSP_Battle
             }
             else if (type == 3 && num == 7)
             {
-                GameMain.history.energyDamageScale += 0.1f;
+                Bonuses.AddDamage(0, 10, 0);
             }
             else if (type == 3 && num == 8)
             {
@@ -240,8 +241,11 @@ namespace DSP_Battle
             return 1;
         }
 
-        public static void AskRemoveRelic(int removeType, int removeNum)
+        public static void AskRemoveRelic(int removeType, int removeNum) => AskRemoveRelic(removeType, removeNum, -1);
+
+        internal static void AskRemoveRelic(int removeType, int removeNum, int selection)
         {
+            int revision = ProgressSync.RelicRevision;
             if (removeType > 4 || removeNum > 30)
             {
                 UIMessageBox.Show("Failed".Translate(), "Failed. Unknown relic.".Translate(), "确定".Translate(), 1);
@@ -257,6 +261,12 @@ namespace DSP_Battle
             UIMessageBox.Show("删除遗物确认标题".Translate(), String.Format("删除遗物确认警告".Translate(), ("遗物名称" + removeType.ToString() + "-" + removeNum.ToString()).Translate().Split('\n')[0]),
             "否".Translate(), "是".Translate(), 1, new UIMessageBox.Response(RegretRemoveRelic), new UIMessageBox.Response(() =>
             {
+                if (revision != ProgressSync.RelicRevision) return;
+                if (MP.IsClient)
+                {
+                    if (UIRelic.ChoiceReady) Transactions.Request(Transactions.ActionKind.Choose, selection);
+                    return;
+                }
                 RemoveRelic(removeType, removeNum);
 
                 //UIMessageBox.Show("成功移除！".Translate(), "已移除遗物描述".Translate() + ("遗物名称" + removeType.ToString() + "-" + removeNum.ToString()).Translate().Split('\n')[0], "确定".Translate(), 1);
@@ -268,6 +278,7 @@ namespace DSP_Battle
 
         public static void RemoveRelic(int removeType, int removeNum)
         {
+            if (MP.IsClient) return;
             if (removeType == 1 && removeNum == 10)
             {
                 trueDamageActive = 0;
@@ -282,6 +293,7 @@ namespace DSP_Battle
 
         public static void RegretRemoveRelic()
         {
+            if (MP.IsClient) return;
             canSelectNewRelic = true;
         }
 
@@ -354,6 +366,7 @@ namespace DSP_Battle
         // 允许玩家选择一个新的遗物
         public static bool PrepareNewRelic(int bonusRollCount = 0)
         {
+            if (MP.IsClient) return false;
             //if (GetRelicCount() >= relicHoldMax) return false;
             rollCount = -1 - bonusRollCount; // 从-1开始是因为每次准备给玩家新的relic都要重新随机一次
             canSelectNewRelic = true;
@@ -411,6 +424,7 @@ namespace DSP_Battle
 
         public static bool Verify(double probability)
         {
+            if (MP.IsClient) return false;
             if ((relics[4] & 1 << 1) > 0) // relic4-1负面效果：概率减半
                 probability = 0.5 * probability;
             if (Utils.RandDouble() < probability)
@@ -452,6 +466,7 @@ namespace DSP_Battle
         // 有限制地建造某一(starIndex为-1时则是随机的)巨构的固定数量(amount)的进度，不因层数、节点数多少而改变一次函数建造的进度量
         public static void AutoBuildMegaStructure(int starIndex = -1, int amount = 120, int frameCost = 5)
         {
+            if (MP.IsClient) return;
             if (starsWithMegaStructureUnfinished.Count <= 0)
                 return;
             if (starIndex < 0) // 只有非编织者造球会进入这里
@@ -513,6 +528,7 @@ namespace DSP_Battle
 
         public static void PunishmenWhenUnlockRelicSlot()
         {
+            if (MP.IsClient) return;
             int punishmentPoints = 100;
             SkillPoints.totalPoints -= 100;
             for (int i = 0; i < 10; i++)
@@ -669,6 +685,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void RelicFunctionGameTick(long frameCounter)
         {
+            if (MP.IsClient) return;
             using var mainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
             using var metaDrive = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MetaDrive);
             if (frameCounter % 60 == 8)
@@ -890,11 +907,12 @@ namespace DSP_Battle
             else if (__instance.recipeType == ERecipeType.Smelt)
             {
                 // relic 2-11 副产物提炼
-                if (Relic.HaveRelic(2, 11))
+                if (!MP.IsClient && Relic.HaveRelic(2, 11))
                 {
                     if (__instance.time >= timeSpend - 1 && __instance.produced[0] + productCounts[0] < 100 && Relic.Verify(0.3))
                     {
                         __instance.produced[0]++;
+                        ProductionSync.Record(productRegister, ref __instance);
                         int[] obj = productRegister;
                         lock (obj)
                         {
@@ -904,6 +922,7 @@ namespace DSP_Battle
                     if (__instance.extraTime >= extraTimeSpend - 1 && __instance.produced[0] + productCounts[0] < 100 && Relic.Verify(0.3))
                     {
                         __instance.produced[0]++;
+                        ProductionSync.Record(productRegister, ref __instance);
                         int[] obj = productRegister;
                         lock (obj)
                         {
@@ -1045,6 +1064,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "MechaEnergyShieldResist", new Type[] { typeof(SkillTarget), typeof(int) }, new ArgumentType[] { ArgumentType.Normal, ArgumentType.Ref })]
         public static bool ThornmailAttackPreMarker(ref int damage, ref int __state)
         {
+            if (MP.IsClient) return true;
             float factor = 1.0f;
             if (Relic.Verify(SkillPoints.IcarusShieldEvade))
             {
@@ -1073,6 +1093,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "MechaEnergyShieldResist", new Type[] { typeof(SkillTargetLocal), typeof(int), typeof(int) }, new ArgumentType[] { ArgumentType.Normal, ArgumentType.Normal, ArgumentType.Ref })]
         public static bool ThornmailLocalAttackPreMarker(ref int damage, ref int __state)
         {
+            if (MP.IsClient) return true;
             float factor = 1.0f; if (Relic.Verify(SkillPoints.IcarusShieldEvade))
             {
                 factor = 0f;
@@ -1100,6 +1121,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "MechaEnergyShieldResist", new Type[] { typeof(SkillTarget), typeof(int) }, new ArgumentType[] { ArgumentType.Normal, ArgumentType.Ref })]
         public static void ThornmailAttackPostHandler(SkillTarget caster, int damage, ref int __state)
         {
+            if (MP.IsClient) return;
             if (Relic.HaveRelic(0, 5))
             {
                 SkillTarget casterPlayer;
@@ -1115,6 +1137,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "MechaEnergyShieldResist", new Type[] { typeof(SkillTargetLocal), typeof(int), typeof(int) }, new ArgumentType[] { ArgumentType.Normal, ArgumentType.Normal, ArgumentType.Ref })]
         public static void ThornmailAttackPostHandler(SkillTargetLocal caster, int astroId, int damage, ref int __state)
         {
+            if (MP.IsClient) return;
             if (Relic.HaveRelic(0, 5))
             {
                 SkillTarget target;
@@ -1136,6 +1159,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(GeneralExpImpProjectile), "TickSkillLogic")]
         public static bool ThornmailFieldCounterattackGeneralExpImpProjectile(ref GeneralExpImpProjectile __instance, SkillSystem skillSystem, PlanetFactory[] factories, ref float __state)
         {
+            if (MP.IsClient) return true;
             float factor = 1.0f;
             float voidBuffFactor = 1.0f;
             if (__instance.atfAstroId > 0 && __instance.atfRayId > 0)
@@ -1202,6 +1226,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(GeneralProjectile), "TickSkillLogic")]
         public static bool ThornmailFieldCounterattackGeneralProjectile(ref GeneralProjectile __instance, SkillSystem skillSystem, ref float __state)
         {
+            if (MP.IsClient) return true;
             float factor = 1.0f;
             float voidBuffFactor = 1.0f;
             if (__instance.atfAstroId > 0 && __instance.atfRayId > 0)
@@ -1266,6 +1291,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SpaceLaserOneShot), "TickSkillLogic")]
         public static bool ThornmailFieldCounterattackSpaceLaserOneShot(ref SpaceLaserOneShot __instance, SkillSystem skillSystem, ref float __state)
         {
+            if (MP.IsClient) return true;
             float factor = 1.0f;
             float voidBuffFactor = 1.0f;
             if (__instance.atfAstroId > 0 && __instance.atfRayId > 0)
@@ -1330,6 +1356,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SpaceLaserSweep), "TickSkillLogic")]
         public static bool ThornmailFieldCounterattackSpaceLaserSweep(ref SpaceLaserSweep __instance, SkillSystem skillSystem, ref float __state)
         {
+            if (MP.IsClient) return true;
             float factor = 1.0f;
             float voidBuffFactor = 1.0f;
             int timeTick = __instance.lifemax - (__instance.life - 1);
@@ -1409,6 +1436,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(TurretComponent), "LoadAmmo")]
         public static bool LoadAmmoPatch(ref TurretComponent __instance, ref int[] consumeRegister)
         {
+            if (MP.IsClient) return true;
             if (Relic.HaveRelic(0, 6))
             {
                 ref var _this = ref __instance;
@@ -1507,6 +1535,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(LocalDisturbingWave), "TickSkillLogic")]
         public static bool DisturbingDamagePatch(ref LocalDisturbingWave __instance, ref SkillSystem skillSystem)
         {
+            if (MP.IsClient) return true;
             ref var _this = ref __instance;
             if (_this.life <= 0)
             {
@@ -1788,6 +1817,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(GameHistoryData), "NotifyTechUnlock")]
         public static void AutoConstructMegaWhenTechUnlock(int _techId, int _level)
         {
+            if (MP.IsClient) return;
             if (Relic.HaveRelic(1, 0))
             {
                 TechProto tech = LDB.techs.Select(_techId);
@@ -1814,6 +1844,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(TurretComponent), "InternalUpdate")]
         public static void TurretComponentPostPatch(ref TurretComponent __instance)
         {
+            if (MP.IsClient) return;
             ref var _this = ref __instance;
             // relic 1-1
             if (Relic.HaveRelic(1, 1))
@@ -1848,6 +1879,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(PlanetATField), "BreakShield")]
         public static bool BreakFieldPrePatch(ref PlanetATField __instance)
         {
+            if (MP.IsClient) return true;
             if (Relic.HaveRelic(1, 2))
             {
                 if (__instance.recoverCD <= 0)
@@ -1886,6 +1918,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "DamageObject")]
         public static bool DamageObjectPrePatch(ref SkillSystem __instance, ref int damage, ref int slice, ref SkillTarget target, ref SkillTarget caster)
         {
+            if (MP.IsClient) return true;
             //if(target.type == ETargetType.Player)
             //{
             //    string res = " unknown";
@@ -2069,6 +2102,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "DamageGroundObjectByLocalCaster")]
         public static bool DamageGroundObjectByLocalCasterPrePatch(ref SkillSystem __instance, PlanetFactory factory, ref int damage, ref int slice, ref SkillTargetLocal target, ref SkillTargetLocal caster)
         {
+            if (MP.IsClient) return true;
             if(target.type == ETargetType.Player)
             {
                 //Utils.Log($"damage ground player direct by local caster, type : {caster.type} and {caster.id}");
@@ -2146,6 +2180,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(SkillSystem), "DamageGroundObjectByRemoteCaster")]
         public static bool DamageGroundObjectByRemoteCastPrePatch(ref SkillSystem __instance, PlanetFactory factory, ref int damage, ref int slice, ref SkillTargetLocal target, ref SkillTarget caster)
         {
+            if (MP.IsClient) return true;
             if (target.type == ETargetType.Player)
             {
                 //Utils.Log($"damage ground player direct by remote caster, type : {caster.type} and {caster.id}");
@@ -2224,6 +2259,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(Mecha), "TakeDamage")]
         public static bool MechaTakeDamagePrefix(ref Mecha __instance, ref int damage)
         {
+            if (MP.IsClient) return true;
             __instance.EnergyShieldResist(ref damage);
             if (damage > 0)
             {
@@ -2254,6 +2290,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(DysonSphereLayer), "GameTick")]
         public static void DysonLayerGameTickPostPatchToAccAbsorb(ref DysonSphereLayer __instance, long gameTick)
         {
+            if (MP.IsClient) return;
             DysonSwarm swarm = __instance.dysonSphere.swarm;
             if (Relic.HaveRelic(1, 7))
             {
@@ -2288,6 +2325,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(EjectorComponent), "InternalUpdate")]
         public static void EjectorInternalUpdatePostFix(ref EjectorComponent __instance, float power)
         {
+            if (MP.IsClient) return;
             if (Relic.HaveRelic(1, 7))
             {
                 float num2 = (float)Cargo.accTableMilli[__instance.incLevel];
@@ -2320,6 +2358,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(Mecha), "EnergyShieldResist", new Type[] { typeof(int) }, new ArgumentType[] { ArgumentType.Ref })]
         public static void MechaEnergyShieldResistPostPatch0(ref Mecha __instance)
         {
+            if (MP.IsClient) return;
             if (__instance.energyShieldEnergy <= 0 && Relic.HaveRelic(1, 8))
             {
                 lock (__instance)
@@ -2387,6 +2426,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(Mecha), "EnergyShieldResist", new Type[] { typeof(int), typeof(int) }, new ArgumentType[] { ArgumentType.Ref, ArgumentType.Out })]
         public static void MechaEnergyShieldResistPostPatch1(ref Mecha __instance)
         {
+            if (MP.IsClient) return;
             if (__instance.energyShieldEnergy <= 0 && Relic.HaveRelic(1, 8) && __instance.reactorEnergy > Relic.bansheesVeilFactor * __instance.energyShieldEnergyRate)
             {
                 lock (__instance)
@@ -2480,6 +2520,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(TurretComponent), "Shoot_Disturb")]
         public static bool ShootDisturbPostPatch(ref TurretComponent __instance, PlanetFactory factory, PrefabDesc pdesc, float power, long gameTick, ref CombatUpgradeData combatUpgradeData)
         {
+            if (MP.IsClient) return true;
             if (power < 0.1f || (__instance.bulletCount == 0 && __instance.itemCount == 0))
             {
                 return false;
@@ -2627,6 +2668,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(Mecha), "MarkEnergyChange")]
         public static void MechaMarkEnergyChangePostPatch(ref Mecha __instance, int func, double change)
         {
+            if (MP.IsClient) return;
             if ((func == 12 || func == 13) && change < 0 && Relic.HaveRelic(2, 6))
             {
                 Mecha obj = __instance;
@@ -2673,6 +2715,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(Player), "Kill")]
         public static bool PlayerKillPrePatch(ref Player __instance)
         {
+            if (MP.IsClient) return true;
             if (__instance.isAlive)
             {
                 if (Relic.HaveRelic(2, 17) && Relic.aegisOfTheImmortalCooldown <= 0)
@@ -2799,6 +2842,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(EnemyDFGroundSystem), "NotifyEnemyKilled")]
         public static bool NotifyEnemyKilledPrePatch(ref EnemyDFGroundSystem __instance, ref EnemyData enemy)
         {
+            if (MP.IsClient) return true;
             if (Relic.HaveRelic(3, 1) || Relic.HaveRelic(4, 5) || Relic.HaveRelic(3, 3))
             {
                 if (enemy.id != 0)
@@ -2931,6 +2975,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(EvolveData), "AddExp")]
         public static bool AddExpPrePatch(ref int _addexp)
         {
+            if (MP.IsClient) return true;
             if (Relic.HaveRelic(3, 4))
             {
                 _addexp *= 2;
@@ -2942,6 +2987,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(EvolveData), "AddExpPoint")]
         public static bool AddExpPointPrePatch(ref int _addexpp)
         {
+            if (MP.IsClient) return true;
             if (Relic.HaveRelic(3, 4))
             {
                 _addexpp *= 2;
@@ -3066,6 +3112,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(UIDeathPanel), "OnReassembleButtonClick")]
         public static bool OnReassembleButtonClickPrePatch(ref UIDeathPanel __instance, PlayerAction_Death ___actionDeath)
         {
+            if (MP.IsClient && Transactions.WaitingForRevive) return false;
             if (UIStarmap.isChangingToMilkyWay)
             {
                 return false;
@@ -3079,6 +3126,12 @@ namespace DSP_Battle
                 Relic.isUsingResurrectCoin = false;
                 return true;
             }
+            if (MP.IsClient)
+            {
+                Transactions.Revive(___actionDeath, 2);
+                return false;
+            }
+            if (Relic.resurrectCoinCount <= 0) return false;
             Relic.isUsingResurrectCoin = true;
             GameMain.data.mainPlayer.deathCount--;
             ___actionDeath.Respawn(2);
@@ -3089,6 +3142,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(UIDeathPanel), "OnRedeployButtonClick")]
         public static bool OnRedeployButtonClickPrePatch(ref UIDeathPanel __instance, PlayerAction_Death ___actionDeath)
         {
+            if (MP.IsClient && Transactions.WaitingForRevive) return false;
             if (UIStarmap.isChangingToMilkyWay)
             {
                 return false;
@@ -3102,6 +3156,12 @@ namespace DSP_Battle
                 Relic.isUsingResurrectCoin = false;
                 return true;
             }
+            if (MP.IsClient)
+            {
+                Transactions.Revive(___actionDeath, 3);
+                return false;
+            }
+            if (Relic.resurrectCoinCount <= 0) return false;
             Relic.isUsingResurrectCoin = true;
             GameMain.data.mainPlayer.deathCount--;
             ___actionDeath.Respawn(3);
@@ -3145,6 +3205,12 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(PlayerAction_Death), "SettleRespawnCost")]
         public static bool SettleRespawnCostPrePatch()
         {
+            if (MP.IsClient)
+            {
+                bool approved = Relic.isUsingResurrectCoin;
+                Relic.isUsingResurrectCoin = false;
+                return !approved;
+            }
             if (Relic.resurrectCoinCount > 0 && Relic.isUsingResurrectCoin)
             {
                 Relic.isUsingResurrectCoin = false;
@@ -3397,6 +3463,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(UITurretWindow), "OnTurretIdChange")]
         public static void PutOneAmmoOnTurrentWindowOpen(ref UITurretWindow __instance)
         {
+            if (MP.IsClient) return;
             if (!Relic.HaveRelic(0, 6))
             { 
                 return; 

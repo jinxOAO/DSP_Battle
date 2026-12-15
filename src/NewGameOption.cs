@@ -231,6 +231,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(GameLogic), "LogicFrame")]
         public static void LogicFramePostfix(ref GameLogic __instance)
         {
+            if (MP.IsClient) return;
             if(GameMain.instance.timei == 2)
             {
                 if (DspBattlePlugin.fastStart.Value && !CompatManager.GB)

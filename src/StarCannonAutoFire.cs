@@ -57,7 +57,13 @@ namespace DSP_Battle
 
         public static void OnAutoFireCheckboxClick()
         {
+            if (MP.IsClient)
+            {
+                MP.Request("autoFire", w => w.Write(!autoFireEnabled));
+                return;
+            }
             autoFireEnabled = !autoFireEnabled;
+            MP.Publish();
             RefreshUI();
         }
 
@@ -84,6 +90,7 @@ namespace DSP_Battle
 
         public static void CheckAutoFire()
         {
+            if (MP.IsClient) return;
             if (!autoFireEnabled || AssaultController.assaultHives.Count == 0) return;
             int target = AssaultController.assaultHives[0].starIndex;
             var star = GameMain.galaxy.StarById(target + 1);

@@ -1,299 +1,299 @@
 ﻿using HarmonyLib;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
 namespace DSP_Battle
 {
-    //用于渲染不同颜色的子弹。这里面的bullet默认是没有存档的，因此需要追溯弹道的子弹需要作特殊处理才能使用RendererSphere。
-    class RendererSphere
+    // 水滴独占的轨迹池和绘制缓冲区，按恒星延迟创建。
+    public class RendererSphere
     {
-        private static readonly AccessTools.FieldRef<DysonSwarm, ComputeBuffer> BulletBuffer = AccessTools.FieldRefAccess<DysonSwarm, ComputeBuffer>("bulletBuffer");
-        //public static List<DysonSphere> enemySpheres = new List<DysonSphere>();
-        public static List<DysonSphere> dropletSpheres = new List<DysonSphere>();
-        //public static DysonSphere[] dropletSpheres { get { return GameMain.data.dysonSpheres; } set { } }
-        public static DysonSphere[] vanillaSpheres { get { return GameMain.data.dysonSpheres; } set { } }
+        public static List<RendererSphere> dropletSpheres = new List<RendererSphere>();
+
+        public readonly int starIndex;
+        public int randSeed;
+        public SailBullet[] bulletPool;
+        public int bulletCapacity;
+        public int bulletCursor = 1;
+        public int[] bulletRecycle;
+        public int bulletRecycleCursor;
+        public Material bulletMaterial;
+        public readonly object bullet_pool_lock = new object();
+
+        private ComputeBuffer bulletBuffer;
+
+        public RendererSphere(int starIndex)
+        {
+            this.starIndex = starIndex;
+            randSeed = GameMain.galaxy != null && starIndex >= 0 && starIndex < GameMain.galaxy.starCount
+                ? GameMain.galaxy.stars[starIndex].seed
+                : 0;
+            bulletCapacity = 128;
+            bulletPool = new SailBullet[bulletCapacity];
+            bulletRecycle = new int[bulletCapacity];
+            bulletCursor = 1;
+            bulletRecycleCursor = 0;
+            if (global::Configs.builtin.sailBulletMaterial != null)
+            {
+                bulletMaterial = UnityEngine.Object.Instantiate(global::Configs.builtin.sailBulletMaterial);
+                bulletMaterial.SetColor("_Color0", new Color(0, 1, 1, 1));
+            }
+        }
 
         public static void InitAll()
         {
-            //enemySpheres = new List<DysonSphere>();
-            //for (int i = 0; i < GameMain.galaxy.starCount; i++)
-            //{
-            //    enemySpheres.Add(new DysonSphere());
-            //    enemySpheres[i].Init(GameMain.data, GameMain.galaxy.stars[i]);
-            //    enemySpheres[i].ResetNew();
-            //    enemySpheres[i].swarm.bulletMaterial.SetColor("_Color0", new Color(1, 0, 0, 1)); //还有_Color1,2,3但是测试的时候没发现123有什么用
-            //    enemySpheres[i].layerCount = -1;
-            //}
-            dropletSpheres = new List<DysonSphere>();
-            for (int i = 0; i < GameMain.galaxy.starCount; i++)
+            DestroyAll();
+            int starCount = GameMain.galaxy != null ? GameMain.galaxy.starCount : 0;
+            List<RendererSphere> spheres = new List<RendererSphere>(starCount);
+            for (int i = 0; i < starCount; i++)
             {
-                DysonSphere sphere = new DysonSphere();
-                //sphere.Init(GameMain.data, GameMain.galaxy.stars[i]);
-                ManuallyInitSphere(ref sphere, GameMain.data, GameMain.galaxy.stars[i]);
-                dropletSpheres.Add(sphere);
-                dropletSpheres[i].ResetNew();
-                dropletSpheres[i].swarm.bulletMaterial.SetColor("_Color0", new Color(0, 1, 1, 1));
-                dropletSpheres[i].layerCount = -1;
+                spheres.Add(null);
+            }
+            dropletSpheres = spheres;
+        }
+
+        public static void EnsureInit()
+        {
+            if (GameMain.galaxy == null) return;
+            if (dropletSpheres == null || dropletSpheres.Count != GameMain.galaxy.starCount)
+                InitAll();
+        }
+
+        public static RendererSphere GetSphere(int starIndex)
+        {
+            if (starIndex < 0 || GameMain.galaxy == null || starIndex >= GameMain.galaxy.starCount)
+                return null;
+            EnsureInit();
+            if (starIndex >= dropletSpheres.Count)
+                return null;
+            return dropletSpheres[starIndex] ??= new RendererSphere(starIndex);
+        }
+
+        public static void DestroyAll()
+        {
+            if (dropletSpheres != null)
+            {
+                for (int i = 0; i < dropletSpheres.Count; i++)
+                {
+                    dropletSpheres[i]?.Destroy();
+                }
+                dropletSpheres.Clear();
+            }
+            dropletSpheres = new List<RendererSphere>();
+        }
+
+        public void Destroy()
+        {
+            lock (bullet_pool_lock)
+            {
+                if (bulletBuffer != null)
+                {
+                    bulletBuffer.Release();
+                    bulletBuffer = null;
+                }
+                if (bulletMaterial != null)
+                {
+                    UnityEngine.Object.Destroy(bulletMaterial);
+                    bulletMaterial = null;
+                }
+                bulletPool = new SailBullet[0];
+                bulletRecycle = new int[0];
+                bulletCapacity = 0;
+                bulletCursor = 1;
+                bulletRecycleCursor = 0;
             }
         }
 
-        public static void ManuallyInitSphere(ref DysonSphere _this, GameData _gameData, StarData _starData)
+        private void SetBulletCapacity(int newBulletCapacity)
         {
-            _this.gameData = _gameData;
-            _this.starData = _starData;
-            _this.sunColor = Color.white;
-            _this.energyGenPerSail = 0;
-            _this.energyGenPerNode = 0;
-            _this.energyGenPerFrame = 0;
-            _this.energyGenPerShell = 0;
-            if (_this.starData != null)
-            {
-                float num = 4f;
-                _this.gravity = (float)(86646732.73933044 * (double)_this.starData.mass) * num;
-                double num2 = (double)_this.starData.dysonLumino;
-                _this.energyGenPerSail = (long)((double)_this.energyGenPerSail * num2);
-                _this.energyGenPerNode = (long)((double)_this.energyGenPerNode * num2);
-                _this.energyGenPerFrame = (long)((double)_this.energyGenPerFrame * num2);
-                _this.energyGenPerShell = (long)((double)_this.energyGenPerShell * num2);
-                _this.sunColor = Color.blue;
-                _this.emissionColor = Color.white;
-                if (_this.starData.type == EStarType.NeutronStar)
-                {
-                    //_this.sunColor = Configs.builtin.dysonSphereNeutronSunColor;
-                    //_this.emissionColor = Configs.builtin.dysonSphereNeutronEmissionColor;
-                }
-                _this.defOrbitRadius = (float)((double)_this.starData.dysonRadius * 40000.0);
-                _this.minOrbitRadius = _this.starData.physicsRadius * 1.5f;
-                if (_this.minOrbitRadius < 4000f)
-                {
-                    _this.minOrbitRadius = 4000f;
-                }
-                _this.maxOrbitRadius = _this.defOrbitRadius * 2f;
-                _this.avoidOrbitRadius = (float)(400 * 40000.0);
-                if (_this.starData.type == EStarType.GiantStar)
-                {
-                    _this.minOrbitRadius *= 0.6f;
-                }
-                _this.defOrbitRadius = Mathf.Round(_this.defOrbitRadius / 100f) * 100f;
-                _this.minOrbitRadius = Mathf.Ceil(_this.minOrbitRadius / 100f) * 100f;
-                _this.maxOrbitRadius = Mathf.Round(_this.maxOrbitRadius / 100f) * 100f;
-                _this.randSeed = _this.starData.seed;
-            }
-            _this.swarm = new DysonSwarm(_this);
-            _this.swarm.Init();
-            _this.layerCount = 0;
-            _this.layersSorted = new DysonSphereLayer[10];
-            _this.layersIdBased = new DysonSphereLayer[11];
-            _this.rocketCapacity = 0;
-            _this.rocketCursor = 1;
-            _this.rocketRecycleCursor = 0;
-            _this.autoNodes = new DysonNode[8];
-            _this.autoNodeCount = 0;
-            _this.nrdCapacity = 0;
-            _this.nrdCursor = 1;
-            _this.nrdRecycleCursor = 0;
-            _this.modelRenderer = new DysonSphereSegmentRenderer(_this);
-            _this.modelRenderer.Init();
-            _this.rocketRenderer = new DysonRocketRenderer(_this);
-            _this.inEditorRenderMaskL = -1;
-            _this.inEditorRenderMaskS = -1;
-            _this.inGameRenderMaskL = -1;
-            _this.inGameRenderMaskS = -1;
-
+            if (newBulletCapacity < 128) newBulletCapacity = 128;
+            SailBullet[] oldPool = bulletPool;
+            int[] oldRecycle = bulletRecycle;
+            int oldCapacity = bulletCapacity;
+            bulletPool = new SailBullet[newBulletCapacity];
+            bulletRecycle = new int[newBulletCapacity];
+            if (oldPool != null)
+                Array.Copy(oldPool, bulletPool, Math.Min(oldCapacity, newBulletCapacity));
+            if (oldRecycle != null)
+                Array.Copy(oldRecycle, bulletRecycle, Math.Min(bulletRecycleCursor, newBulletCapacity));
+            bulletCapacity = newBulletCapacity;
         }
 
-        public static void LegacyBulletGameTick(DysonSwarm swarm, long time)
+        public int AddBullet(SailBullet bullet, int orbitId = 0)
         {
-            for (int i = 1; i < swarm.orbitCursor; i++)
+            lock (bullet_pool_lock)
             {
-                if (swarm.orbits[i].id == i && swarm.orbits[i].count == 0 && !swarm.orbits[i].enabled)
+                int num;
+                if (bulletRecycleCursor > 0)
                 {
-                    swarm.RemoveOrbit(i);
+                    num = bulletRecycle[--bulletRecycleCursor];
                 }
-            }
-            DeepProfiler.BeginSample(DPEntry.DysonSwarmBullet, -1, -1L);
-            float num = 0.016666668f;
-            int num2 = (int)(GameMain.history.solarSailLife * 60f + 0.1f);
-            long expiryTime = time + (long)num2;
-            VectorLF3 relativePos = swarm.gameData.relativePos;
-            Quaternion relativeRot = swarm.gameData.relativeRot;
-            for (int j = 1; j < swarm.bulletCursor; j++)
-            {
-                if (swarm.bulletPool[j].id == j)
+                else
                 {
-                    SailBullet[] array = swarm.bulletPool;
-                    int num3 = j;
-                    array[num3].t = array[num3].t + num;
-                    if (swarm.bulletPool[j].t >= swarm.bulletPool[j].maxt)
+                    num = bulletCursor++;
+                    if (num >= bulletCapacity)
+                        SetBulletCapacity(bulletCapacity * 2);
+                }
+                float num2 = bullet.maxt * 0.15f;
+                if (num2 > 1f)
+                {
+                    num2 = Mathf.Log(num2) + 1f;
+                    num2 = Mathf.Log(num2) + 1f;
+                }
+                bullet.uEnd += RandomTable.SphericNormal(ref randSeed, num2 * 150f);
+                bullet.uEndVel += (Vector3)RandomTable.SphericNormal(ref randSeed, (double)num2 * 0.48);
+                bulletPool[num] = bullet;
+                bulletPool[num].id = num;
+                bulletPool[num].state = orbitId;
+                return num;
+            }
+        }
+
+        private void RemoveBulletLocked(int id)
+        {
+            if (id <= 0 || id >= bulletCapacity) return;
+            if (bulletPool[id].id != 0)
+            {
+                bulletPool[id].SetEmpty();
+                bulletRecycle[bulletRecycleCursor++] = id;
+            }
+        }
+
+        public void RemoveBullet(int id)
+        {
+            lock (bullet_pool_lock)
+            {
+                RemoveBulletLocked(id);
+            }
+        }
+
+        public void UpdateBulletTrajectory(int id, VectorLF3 uBegin, VectorLF3 uEnd, VectorLF3 uEndVel, float t, float maxt)
+        {
+            lock (bullet_pool_lock)
+            {
+                if (id <= 0 || id >= bulletCapacity || bulletPool[id].id != id) return;
+                ref SailBullet bullet = ref bulletPool[id];
+                bullet.uBegin = uBegin;
+                bullet.uEnd = uEnd;
+                bullet.uEndVel = uEndVel;
+                bullet.t = t;
+                bullet.maxt = maxt;
+            }
+        }
+
+        public void BulletGameTick(long time)
+        {
+            float dt = 0.016666668f;
+            GameData gameData = GameMain.data;
+            VectorLF3 relativePos = gameData != null ? gameData.relativePos : VectorLF3.zero;
+            Quaternion relativeRot = gameData != null ? gameData.relativeRot : Quaternion.identity;
+            ERenderPlace place = DysonSphere.renderPlace;
+            VectorLF3 starPos = GameMain.galaxy != null && starIndex >= 0 && starIndex < GameMain.galaxy.starCount
+                ? GameMain.galaxy.stars[starIndex].uPosition
+                : VectorLF3.zero;
+            lock (bullet_pool_lock)
+            {
+                for (int i = 1; i < bulletCursor; i++)
+                {
+                    if (bulletPool[i].id != i) continue;
+                    ref SailBullet bullet = ref bulletPool[i];
+                    bullet.t += dt;
+                    if (bullet.state > 0 && bullet.t > bullet.maxt) bullet.t = bullet.maxt;
+                    // 轨迹由水滴或客户端插值对象持有，只有持有者负责归还编号。
+                    switch (place)
                     {
-                        if (swarm.bulletPool[j].state > 0)
-                        {
-                            if (swarm.bulletPool[j].state < swarm.orbitCursor && swarm.orbits[swarm.bulletPool[j].state].id == swarm.bulletPool[j].state)
-                            {
-                                DysonSail ss = default(DysonSail);
-                                VectorLF3 vectorLF = swarm.bulletPool[j].uEnd - swarm.starData.uPosition;
-                                ss.px = (float)vectorLF.x;
-                                ss.py = (float)vectorLF.y;
-                                ss.pz = (float)vectorLF.z;
-                                vectorLF = swarm.bulletPool[j].uEndVel;
-                                vectorLF += RandomTable.SphericNormal(ref swarm.randSeed, 0.5);
-                                ss.vx = (float)vectorLF.x;
-                                ss.vy = (float)vectorLF.y;
-                                ss.vz = (float)vectorLF.z;
-                                ss.gs = 1f;
-                                swarm.AddSolarSail(ss, swarm.bulletPool[j].state, expiryTime);
-                            }
-                        }
-                        else if (swarm.bulletPool[j].t > swarm.bulletPool[j].maxt + 0.7f)
-                        {
-                            swarm.RemoveBullet(j);
-                        }
-                        swarm.bulletPool[j].state = 0; 
-                        if (DysonSphere.renderPlace == ERenderPlace.Universe)
-                        {
-                            swarm.bulletPool[j].rBegin = Maths.QInvRotateLF(relativeRot, swarm.bulletPool[j].uBegin - relativePos);
-                            swarm.bulletPool[j].rEnd = Maths.QInvRotateLF(relativeRot, swarm.bulletPool[j].uEnd - relativePos);
-                        }
-                        else if (DysonSphere.renderPlace == ERenderPlace.Starmap)
-                        {
-                            swarm.bulletPool[j].rBegin = (swarm.bulletPool[j].uBegin - UIStarmap.viewTargetStatic) * 0.00025;
-                            swarm.bulletPool[j].rEnd = (swarm.bulletPool[j].uEnd - UIStarmap.viewTargetStatic) * 0.00025;
-                        }
-                        else if (DysonSphere.renderPlace == ERenderPlace.Dysonmap)
-                        {
-                            swarm.bulletPool[j].rBegin = (swarm.bulletPool[j].uBegin - swarm.starData.uPosition) * 0.00025;
-                            swarm.bulletPool[j].rEnd = (swarm.bulletPool[j].uEnd - swarm.starData.uPosition) * 0.00025;
-                        }
+                        case ERenderPlace.Universe:
+                            bullet.rBegin = Maths.QInvRotateLF(relativeRot, bullet.uBegin - relativePos);
+                            bullet.rEnd = Maths.QInvRotateLF(relativeRot, bullet.uEnd - relativePos);
+                            break;
+                        case ERenderPlace.Starmap:
+                            bullet.rBegin = (bullet.uBegin - UIStarmap.viewTargetStatic) * 0.00025;
+                            bullet.rEnd = (bullet.uEnd - UIStarmap.viewTargetStatic) * 0.00025;
+                            break;
+                        case ERenderPlace.Dysonmap:
+                            bullet.rBegin = (bullet.uBegin - starPos) * 0.00025;
+                            bullet.rEnd = (bullet.uEnd - starPos) * 0.00025;
+                            break;
                     }
                 }
             }
-            ref var buffer = ref BulletBuffer(swarm);
-            if (buffer == null || buffer.count != swarm.bulletCapacity)
+        }
+
+        public void DrawPost(ERenderPlace place)
+        {
+            Material material = bulletMaterial;
+            if (material == null) return;
+            lock (bullet_pool_lock)
             {
-                buffer?.Release();
-                buffer = new ComputeBuffer(swarm.bulletCapacity, 112, ComputeBufferType.Default);
+                if (bulletCursor <= 1 || bulletPool.Length == 0) return;
+                int capacity = bulletPool.Length;
+                if (bulletBuffer == null || bulletBuffer.count != capacity)
+                {
+                    if (bulletBuffer != null) bulletBuffer.Release();
+                    bulletBuffer = new ComputeBuffer(capacity, 112, ComputeBufferType.Default);
+                }
+                bulletBuffer.SetData(bulletPool);
+                material.SetBuffer("_BulletBuffer", bulletBuffer);
+                material.SetInt("_Global_DS_RenderPlace", (int)place);
+                material.SetPass(0);
+                Graphics.DrawProceduralNow(MeshTopology.Quads, bulletCursor * 8);
             }
-            buffer.SetData(swarm.bulletPool);
-            DeepProfiler.EndSample(-1, -2L);
         }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(GameMain), "Start")]
         public static void GameStartPatch()
         {
-            //enemySpheres = new List<DysonSphere>();
-            dropletSpheres = new List<DysonSphere>();
+            DestroyAll();
         }
 
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(GameMain), "OnDestroy")]
+        public static void GameDestroyPatch()
+        {
+            DestroyAll();
+        }
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static bool BeforeGameTick()
         {
-            if (RendererSphere.dropletSpheres.Count != GameMain.galaxy.starCount) RendererSphere.InitAll();
-
+            EnsureInit();
             return true;
         }
-
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void RSphereGameTick(long frameCounter)
         {
-            if (RendererSphere.dropletSpheres.Count != GameMain.galaxy.starCount) RendererSphere.InitAll();
-            if (GameMain.localStar != null)
-            {
-                dropletSpheres[GameMain.localStar.index].swarm.GameTick(frameCounter);
-                LegacyBulletGameTick(dropletSpheres[GameMain.localStar.index].swarm, frameCounter);
-                //dropletSpheres[GameMain.localStar.index].swarm.BulletGameTick(frameCounter);
-            }
-        }
-
-
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(GameLogic), "Update")]
-        public static void RSphereRenderBulletPostfix()
-        {
-            DeepProfiler.BeginSample(DPEntry.DysonSwarmBullet, -1, -1L);
-            //StarData starData = null;
-            //switch (DysonSphere.renderPlace)
-            //{
-            //    case ERenderPlace.Universe:
-            //        starData = GameMain.data.localStar;
-            //        break;
-            //    case ERenderPlace.Starmap:
-            //        starData = UIRoot.instance.uiGame.starmap.viewStarSystem;
-            //        break;
-            //    case ERenderPlace.Dysonmap:
-            //        starData = UIRoot.instance.uiGame.dysonEditor.selection.viewStar;
-            //        break;
-            //}
-            //if (starData != null && starData.index < dropletSpheres.Count)
-            //{
-            //    DysonSphere dysonSphere = dropletSpheres[starData.index];
-            //    if (dysonSphere != null)
-            //    {
-            //        DysonSwarm swarm = dysonSphere.swarm;
-            //        if (swarm != null)
-            //        {
-            //            swarm.RendererBullet();
-            //        }
-            //    }
-            ////}
-            //if (GameMain.localStar != null)
-            //    dropletSpheres[GameMain.data.localStar.index].swarm.RendererBullet();
-            DeepProfiler.EndSample(-1, -2L);
+            foreach (var sphere in dropletSpheres)
+                sphere?.BulletGameTick(frameCounter);
         }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(GameLogic), "DrawPost")]
-        public static void DrawPatch1(GameData __instance)
+        public static void DrawPatch1()
         {
-            if (dropletSpheres.Count <= 0) return;
+            if (dropletSpheres == null || dropletSpheres.Count <= 0) return;
             if (GameMain.localStar != null && DysonSphere.renderPlace == ERenderPlace.Universe)
             {
-                //dropletSpheres[GameMain.data.localStar.index].swarm.RendererBullet();
-                dropletSpheres[GameMain.localStar.index].swarm.DrawPost(DysonSphere.renderPlace);
+                int index = GameMain.localStar.index;
+                if (index >= 0 && index < dropletSpheres.Count)
+                    dropletSpheres[index]?.DrawPost(ERenderPlace.Universe);
             }
         }
-
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(StarmapCamera), "OnPostRender")]
         public static void DrawPatch2(StarmapCamera __instance)
         {
-            if (dropletSpheres.Count <= 0) return;
-            if (GameMain.localStar != null && __instance.uiStarmap.viewStarSystem != null && !UIStarmap.isChangingToMilkyWay && DysonSphere.renderPlace == ERenderPlace.Starmap)
+            if (dropletSpheres == null || dropletSpheres.Count <= 0) return;
+            if (GameMain.localStar != null && __instance != null && __instance.uiStarmap != null && __instance.uiStarmap.viewStarSystem != null && !UIStarmap.isChangingToMilkyWay && DysonSphere.renderPlace == ERenderPlace.Starmap)
             {
-                //dropletSpheres[GameMain.data.localStar.index].swarm.RendererBullet();
-                dropletSpheres[GameMain.localStar.index].swarm.DrawPost(DysonSphere.renderPlace);
+                int index = GameMain.localStar.index;
+                if (index >= 0 && index < dropletSpheres.Count)
+                    dropletSpheres[index]?.DrawPost(ERenderPlace.Starmap);
             }
         }
-
-
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(UIDysonEditor), "DrawDysonSphereMapPost")]
-        public static void DrawPatch3(UIDysonEditor __instance)
-        {
-            //if (dropletSpheres.Count <= 0) return;
-            //if (GameMain.localStar != null && __instance.selection.viewDysonSphere != null && DysonSphere.renderPlace == ERenderPlace.Dysonmap)
-            //{
-            //    dropletSpheres[GameMain.localStar.index].DrawPost();
-            //}
-        }
-
-
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(UIDysonEditor), "DrawDysonSphereMapPost")]
-        public static void DrawPatch4(UIDysonEditor __instance)
-        {
-            //if (dropletSpheres.Count <= 0) return;
-            //if (GameMain.localStar != null && __instance.selection?.viewDysonSphere != null && DysonSphere.renderPlace == ERenderPlace.Dysonmap)
-            //{
-            //    dropletSpheres[GameMain.localStar.index].DrawPost();
-            //}
-        }
-
-
     }
 }

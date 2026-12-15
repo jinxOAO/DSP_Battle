@@ -30,6 +30,7 @@ namespace DSP_Battle
 
         public static void InitNewEvent(int id = 0)
         {
+            if (MP.IsClient) return;
             if (id == 0)
             {
                 if (Relic.GetRelicCount() == 0 && neverStartTheFirstEvent > 0)
@@ -45,14 +46,18 @@ namespace DSP_Battle
 
         public static void SetEvent(int id)
         {
+            if (MP.IsClient) return;
             recorder = new EventRecorder(id);
+            ProgressSync.EventRevision++;
             RefreshRequestMeetData();
         }
 
         public static void TransferTo(int id)
         {
+            if (MP.IsClient) return;
             EventRecorder next = new EventRecorder(id, recorder.modifier, recorder.level);
             recorder = next;
+            ProgressSync.EventRevision++;
             RefreshRequestMeetData();
         }
 
@@ -78,9 +83,12 @@ namespace DSP_Battle
         public static void ClearEvent()
         {
             recorder = new EventRecorder(0);
+            ProgressSync.EventRevision++;
         }
 
-        public static void Decision(int index)
+        public static void Decision(int index) => Decision(index, 0);
+
+        internal static void Decision(int index, ushort payer)
         {
             if (recorder == null || !protos.ContainsKey(recorder.protoId))
             {
@@ -89,7 +97,7 @@ namespace DSP_Battle
                 return;
             }
             EventProto proto = protos[recorder.protoId];
-            if (index >= proto.decisionLen)
+            if (index < 0 || index >= proto.decisionLen || (MP.Active && recorder.decodeTimeSpend < recorder.decodeTimeNeed))
             {
                 return;
             }
@@ -97,6 +105,7 @@ namespace DSP_Battle
             for (int i = 0; i < proto.decisionRequestNeed[index].Length; i++)
             {
                 int reqIndex = proto.decisionRequestNeed[index][i];
+                if (payer != 0 && EventRecorder.RequestKind(recorder.requestId[reqIndex], out _) == 1) continue;
                 if (recorder.requestMeet[reqIndex] < recorder.requestCount[reqIndex])
                 {
                     satisfied = false;
@@ -126,21 +135,14 @@ namespace DSP_Battle
                     break;
                 }
             }
-            if (!satisfied)
+            if (!satisfied) return;
+            if (MP.IsClient)
             {
+                Transactions.Request(Transactions.ActionKind.Decision, index);
                 return;
             }
-            for (int i = 0; i < proto.decisionRequestNeed[index].Length; i++)
-            {
-                int reqIndex = proto.decisionRequestNeed[index][i];
-                int fullCode = recorder.requestId[reqIndex];
-                if (EventRecorder.RequestKind(fullCode, out int itemId) == 1)
-                {
-                    int needCount = recorder.requestCount[reqIndex];
-                    int inc;
-                    GameMain.data.mainPlayer.package.TakeTailItems(ref itemId, ref needCount, out inc);
-                }
-            }
+            if (payer == 0 && !Transactions.PayLocal(Transactions.ActionKind.Decision, index)) return;
+            ProgressSync.EventRevision++;
             int[] resultIds = proto.decisionResultId[index];
             bool willClearEvent = false;
             for (int i = 0; i < resultIds.Length; i++)
@@ -169,6 +171,8 @@ namespace DSP_Battle
                         Rank.rank = 10;
                     if (Rank.rank < 0)
                         Rank.rank = 0;
+                    Bonuses.Apply();
+                    SkillPoints.RefreshMiningConsumption();
                 }
                 else if (code == 3)
                 {
@@ -224,8 +228,7 @@ namespace DSP_Battle
                 }
                 else if (code >= 20000 && code <= 30000)
                 {
-                    GameMain.data.mainPlayer.TryAddItemToPackage(code - 20000, amount, 0, true);
-                    Utils.UIItemUp(code - 20000, amount);
+                    Transactions.Grant(payer, code - 20000, amount);
                 }
                 else
                 {
@@ -281,6 +284,7 @@ namespace DSP_Battle
         public static void OnUpdate()
         {
             if (DSPGame.IsMenuDemo || BattleProtos.DropletId <= 0 || maxProbabilityBy10Minutes == null) return;
+            if (MP.IsClient) return;
             using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
             using var sampleEventSys = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.EventSys);
             if (recorder != null && recorder.protoId > 0 && recorder.decodeType > 20)
@@ -345,6 +349,7 @@ namespace DSP_Battle
         /// </summary>
         public static void RefreshRequestMeetData()
         {
+            if (MP.IsClient) return;
             if (recorder != null && recorder.protoId > 0 && recorder.requestLen > 0)
             {
 
@@ -632,6 +637,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(CombatStat), "HandleZeroHp")]
         public static bool ZeroHpInceptor(ref CombatStat __instance, GameData gameData, SkillSystem skillSystem)
         {
+            if (MP.IsClient) return true;
             using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
             using var sampleEventSys = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.EventSys);
             using var sampleKill = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.Kill);
@@ -897,6 +903,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(GameHistoryData), "NotifyTechUnlock")]
         public static void UnlockTechHandler()
         {
+            if (MP.IsClient) return;
             if (recorder != null && recorder.protoId > 0)
             {
                 for (int i = 0; i < recorder.requestLen; i++)

@@ -53,6 +53,7 @@ namespace DSP_Battle
             }
             else
             {
+                if (enemyDFHiveSystem == null || AssaultController.alertHives == null) return true;
                 int byAstroIndex = enemyDFHiveSystem.hiveAstroId - 1000000;
                 if (byAstroIndex >= 0 && byAstroIndex < AssaultController.alertHives.Length)
                 {
@@ -84,6 +85,7 @@ namespace DSP_Battle
             for (int i = 0; i < AssaultController.assaultHives.Count; i++)
             {
                 AssaultHive ah = AssaultController.assaultHives[i];
+                if (ah.hive == null) continue;
                 int starIndex = ah.starIndex;
                 if (___localStar == null || ___localStar.index != starIndex)
                 {
@@ -210,7 +212,7 @@ namespace DSP_Battle
                             }
                             else if (state == EAssaultHiveState.Assault)
                             {
-                                __instance.threatValueText.text = string.Format("虚空入侵进攻中".Translate(), ah.time / 60 / 60, ah.time / 60 % 60, ah.hive.totalIncomingAssaultingUnitCount);
+                                __instance.threatValueText.text = string.Format("虚空入侵进攻中".Translate(), ah.time / 60 / 60, ah.time / 60 % 60, ah.hive?.totalIncomingAssaultingUnitCount ?? 0);
                             }
 
                             if (__instance.thrtButton.tips.tipTitle != "削弱入侵标题")

@@ -32,6 +32,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void RankGameTick()
         {
+            if (MP.IsClient) return;
             //检查升级，因为AddExp有多线程调用，为了避免问题不在每次AddExp后检查升级，而是每帧检查
             if (exp >= Configs.expToNextRank[rank])
             {
@@ -50,6 +51,7 @@ namespace DSP_Battle
 
         public static void AddExp(int num)
         {
+            if (MP.IsClient) return;
             if (rank > 10) return;
             int realExp = num;
             if (Relic.HaveRelic(3, 17)) // relic 3-17
@@ -93,11 +95,8 @@ namespace DSP_Battle
                 GameMain.data.history.UnlockSpecialItem(BattleProtos.MedalId);
                 Utils.UIItemUp(BattleProtos.MedalId, 1, 200);
             }
-            if (rank == 3)
-            {
-                GameMain.data.mainPlayer.mecha.walkSpeed += 4;
-            }
-            else if (rank == 4)
+            Bonuses.Apply();
+            if (rank == 4)
             {
                 //GameMain.history.miningCostRate *= 0.8f;
                 SkillPoints.RefreshMiningConsumption();
@@ -106,10 +105,6 @@ namespace DSP_Battle
                     if (EventSystem.neverStartTheFirstEvent > 0)
                         EventSystem.InitNewEvent();
                 }
-            }
-            else if (rank == 5)
-            {
-                GameMain.history.magneticDamageScale += 0.2f;
             }
             else if (rank == 7)
             {
@@ -135,33 +130,13 @@ namespace DSP_Battle
 
         public static void DownGrade(bool clearExp = true)
         {
+            if (MP.IsClient) return;
             if (clearExp)
                 Interlocked.Exchange(ref exp, 0);
             if (rank > 0)
             {
-                if (rank == 3)
-                {
-                    GameMain.data.mainPlayer.mecha.walkSpeed -= 4;
-                }
-                else if (rank == 4)
-                {
-                    //GameMain.history.miningCostRate /= 0.8f;
-                }
-                else if (rank == 5)
-                {
-                    GameMain.history.magneticDamageScale -= 0.2f;
-                }
-                else if (rank == 7)
-                {
-                    //GameMain.history.miningCostRate /= 0.6f;
-                    //GameMain.history.miningCostRate *= 0.8f;
-                }
-                else if (rank == 10)
-                {
-                    //GameMain.history.miningCostRate /= 0.2f;
-                    //GameMain.history.miningCostRate *= 0.6f;
-                }
                 rank -= 1;
+                Bonuses.Apply();
                 SkillPoints.RefreshMiningConsumption();
                 UIRank.ForceRefreshAll();
             }
@@ -178,7 +153,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(GameHistoryData), "DequeueTech")]
         public static bool CatchExpTechWhenDequeue(ref GameHistoryData __instance)
         {
-            if (__instance.currentTech == BattleProtos.ExpTechId)
+            if (!MP.IsClient && __instance.currentTech == BattleProtos.ExpTechId)
             {
                 nextEnqueueExpTech = true;
             }

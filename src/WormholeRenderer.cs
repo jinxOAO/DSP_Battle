@@ -17,6 +17,27 @@ namespace DSP_Battle
         private static Dictionary<StarSimulator, Material> bodyMaterialMap = new Dictionary<StarSimulator, Material>();
 
 
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(GameMain), "OnDestroy")]
+        internal static void Reset()
+        {
+            bodyMaterialMap.Clear();
+            lastWaveState = lastWaveState2 = -1;
+            for (int i = 0; i < simulator.Length; i++)
+            {
+                if (simulator[i] != null) UnityEngine.Object.Destroy(simulator[i].gameObject);
+                if (uiStar[i] != null)
+                {
+                    uiStar[i]._Destroy();
+                    UnityEngine.Object.Destroy(uiStar[i].gameObject);
+                }
+                starData[i] = null;
+                simulator[i] = null;
+                simulatorActive[i] = false;
+                uiStar[i] = null;
+            }
+        }
+
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UniverseSimulator), "OnGameLoaded")]
         public static void UniverseSimulator_OnGameLoaded(ref UniverseSimulator __instance)
@@ -58,6 +79,7 @@ namespace DSP_Battle
         {
             using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
             using var sampleDrawCall = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.DrawCall);
+            if (simulator[0] == null) return;
             if (Configs.combatState == 0 || AssaultController.assaultHives == null || AssaultController.assaultHives.Count <= 0)
             {
                 if (lastWaveState != Configs.combatState)
@@ -276,7 +298,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(UIStarmap), "_OnLateUpdate")]
         public static void UIStarmap_OnLateUpdate(ref UIStarmap __instance)
         {
-            if (Configs.combatState == 0 || AssaultController.assaultHives == null || AssaultController.assaultHives.Count <= 0) return;
+            if (uiStar[0] == null || Configs.combatState == 0 || AssaultController.assaultHives == null || AssaultController.assaultHives.Count <= 0) return;
 
             using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
             using var sampleDrawCall = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.DrawCall);

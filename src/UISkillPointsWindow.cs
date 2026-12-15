@@ -586,10 +586,16 @@ namespace DSP_Battle
 
         public static bool CheckCanReset(out int need)
         {
-            need = 0;
+            need = ResetCost();
+            return need > 0 && GameMain.mainPlayer.package.GetItemCount(6006) >= need;
+        }
+
+        internal static int ResetCost()
+        {
+            int need;
             int confirmedAssigned = SkillPoints.skillLevelL.Sum() + SkillPoints.skillLevelR.Sum();
             if (confirmedAssigned <= 0)
-                return false;
+                return 0;
 
             need = confirmedAssigned * 10;
             if (confirmedAssigned > 100)
@@ -597,22 +603,7 @@ namespace DSP_Battle
             if (need > 5000)
                 need = 5000;
 
-            int itemId = 6006;
-            int num = need;
-            StorageComponent package = GameMain.mainPlayer.package;
-            for (int i = package.size - 1; i >= 0; i--)
-            {
-                if (package.grids[i].itemId != 0 && (itemId == 0 || package.grids[i].itemId == itemId))
-                {
-                    itemId = package.grids[i].itemId;
-                    if (package.grids[i].count >= num)
-                    {
-                        return true;
-                    }
-                    num -= package.grids[i].count;
-                }
-            }
-            return false;
+            return need;
         }
 
         public static void OnAssignOneClick(int idx)
@@ -723,9 +714,13 @@ namespace DSP_Battle
                 UIMessageBox.Show("重置技能点确认标题".Translate(), String.Format("重置技能点确认警告".Translate(), need), "否".Translate(), "是".Translate(), 1, new UIMessageBox.Response(() => { }),
                     new UIMessageBox.Response(() =>
                     {
-                        int itemId = 6006;
-                        int inc = 0;
-                        GameMain.mainPlayer.package.TakeTailItems(ref itemId, ref need, out inc, false);
+                        if (ResetCost() != need) return;
+                        if (MP.IsClient)
+                        {
+                            Transactions.Request(Transactions.ActionKind.Reset);
+                            return;
+                        }
+                        if (!Transactions.PayLocal(Transactions.ActionKind.Reset)) return;
                         SkillPoints.ResetAll();
                         RefreshResetButton();
                     }));

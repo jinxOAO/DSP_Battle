@@ -78,6 +78,7 @@ namespace DSP_Battle
             fastStart = config.Bind<bool>("config", "FastStart", true, "Whether fast start option is enabled by default. 快速开局选项是否默认启用。");
             invasionActiveByDefault = config.Bind<bool>("config", "InvasionActiveByDefault", false, "Whether void invasion option is enabled by default. 虚空入侵选项是否默认启用。");
 
+            MP.Register(mod);
             Configs.enableBattleBGM = enableBattleBGM.Value;
             BattleBGMController.volumeFactor = BattleBGMController.volumeBasic * (float)Maths.Clamp(battleBGMVolume.Value, 0.0f, 2.0f);
             Harmony.CreateAndPatchAll(typeof(DspBattlePlugin));
@@ -157,34 +158,34 @@ namespace DSP_Battle
 
 
             // dev
-            if (Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.Z))
+            if (!MP.IsClient && Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.Z))
             {
                 Relic.PrepareNewRelic();
                 int planetId = 103;
                 if (GameMain.localPlanet != null)
                     planetId = GameMain.localPlanet.id;
             }
-            if (Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.B))
+            if (!MP.IsClient && Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.B))
             {
                 //PlanetBombing.purgeBombingTime = 0;
                 //PlanetBombing.isPurgeBombing = !PlanetBombing.isPurgeBombing;
             }
-            if (Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.F))
+            if (!MP.IsClient && Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.F))
             {
                 PlanetBombing.LaserSweepTest();
                 //TestSkillCasts test = new TestSkillCasts();
                 //test.SweepLaserMulti(ETestSkillType.SpaceLaserSweepMulti, GameMain.spaceSector, GameMain.spaceSector.skillSystem, GameMain.localPlanet?.factory, GameMain.localStar, GameMain.mainPlayer);
             }
-            if (Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.G))
+            if (!MP.IsClient && Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.G))
             {
                 TestSkillCasts test = new TestSkillCasts();
                 test.SweepLaser(ETestSkillType.SpaceLaserSweep, GameMain.spaceSector, GameMain.spaceSector.skillSystem, GameMain.localPlanet?.factory, GameMain.localStar, GameMain.mainPlayer);
             }
-            if (Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.K))
+            if (!MP.IsClient && Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.K))
             {
                 GameMain.mainPlayer.Kill();
             }
-            if (Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.H))
+            if (!MP.IsClient && Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.H))
             {
                 for (int i = 0; i < AssaultController.assaultHives.Count; i++)
                 {
@@ -192,7 +193,7 @@ namespace DSP_Battle
                     AssaultController.assaultHives[i].timeTillAssault -= 3600;
                 }
             }
-            if (Configs.developerMode && isShiftDown && Input.GetKeyDown(KeyCode.H))
+            if (!MP.IsClient && Configs.developerMode && isShiftDown && Input.GetKeyDown(KeyCode.H))
             {
                 for (int i = 0; i < AssaultController.assaultHives.Count; i++)
                 {
@@ -200,11 +201,11 @@ namespace DSP_Battle
                     AssaultController.assaultHives[i].timeTillAssault -= 3600 * 5;
                 }
             }
-            if (Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.J))
+            if (!MP.IsClient && Configs.developerMode && isControlDown && Input.GetKeyDown(KeyCode.J))
             {
                 AssaultController.InitNewAssault(-1);
             }
-            if (Configs.developerMode && isShiftDown && Input.GetKeyDown(KeyCode.J))
+            if (!MP.IsClient && Configs.developerMode && isShiftDown && Input.GetKeyDown(KeyCode.J))
             {
                 for (int i = 0; i < AssaultController.assaultHives.Count; i++)
                 {
@@ -212,7 +213,7 @@ namespace DSP_Battle
                 }
             }
 
-            if (playerInvincible && GameMain.mainPlayer != null)
+            if (!MP.IsClient && playerInvincible && GameMain.mainPlayer != null)
                 GameMain.mainPlayer.invincibleTicks = 60;
 
 
@@ -319,6 +320,10 @@ namespace DSP_Battle
             ___closeDelayTime = 3f;
         }
 
+        [HarmonyPostfix, HarmonyPriority(Priority.Last)]
+        [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
+        public static void SyncFrame(long frameCounter) => MP.Tick(frameCounter);
+
         public void Export(BinaryWriter w)
         {
             Configs.Export(w);
@@ -334,10 +339,17 @@ namespace DSP_Battle
 
             PlanetBombing.Export(w);
             StarCannonAutoFire.Export(w);
+            PlanetBombing.ExportTail(w);
         }
 
         public void Import(BinaryReader r)
         {
+            if (MP.IsClient)
+            {
+                IntoOtherSave();
+                return;
+            }
+            MP.Reset(false);
             Configs.Import(r);
             Droplets.Import(r);
             Rank.Import(r);
@@ -351,6 +363,8 @@ namespace DSP_Battle
 
             PlanetBombing.Import(r);
             StarCannonAutoFire.Import(r);
+            PlanetBombing.ImportTail(r);
+            Bonuses.Adopt();
 
             BattleProtos.UnlockTutorials();
             BattleBGMController.InitWhenLoad();
@@ -362,6 +376,7 @@ namespace DSP_Battle
 
         public void IntoOtherSave()
         {
+            MP.Reset(MP.IsClient);
             Configs.IntoOtherSave();
             Droplets.IntoOtherSave();
             Rank.IntoOtherSave();
@@ -375,6 +390,7 @@ namespace DSP_Battle
 
             PlanetBombing.IntoOtherSave();
             StarCannonAutoFire.IntoOtherSave();
+            if (!MP.IsClient) Bonuses.Adopt();
 
             BattleProtos.UnlockTutorials();
             BattleBGMController.InitWhenLoad();

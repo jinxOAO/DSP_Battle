@@ -32,6 +32,7 @@ namespace DSP_Battle
 
         public static void InitAll()
         {
+            RendererSphere.DestroyAll();
             for (int i = 0; i < dropletArrayLength; i++)
             {
                 dropletPool[i] = new Droplet(i);
@@ -72,6 +73,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(ThreadManager), "ProcessFrame")]
         public static void GameData_GameTick(long frameCounter)
         {
+            if (MP.IsClient) return;
             using var sampleMainLogic = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.MainLogic);
             using var sampleDroplet = TCFVPerformanceMonitor.Sample(TCFVPerformanceMonitor.Droplet);
 
@@ -84,7 +86,7 @@ namespace DSP_Battle
                 if (spaceModule.moduleEnabled)
                 {
                     if (spaceModule.moduleFleets == null) return;
-                    moduleNum = spaceModule.moduleFleets.Length;
+                    moduleNum = Math.Min(spaceModule.moduleFleets.Length, dropletPool.Length / 3);
                     for (int i = 0; i < moduleNum; i++)
                     {
                         ref ModuleFleet ptr = ref spaceModule.moduleFleets[i];
@@ -224,9 +226,11 @@ namespace DSP_Battle
             }
         }
 
-        public static void DamageGrow()
+        public static void DamageGrow() => DamageGrow(true);
+
+        internal static void DamageGrow(bool useLocalItem)
         {
-            if (bonusDamage >= bonusDamageLimit)
+            if (useLocalItem && bonusDamage >= bonusDamageLimit)
             {
                 int inc;
                 if (bonusDamageLimit < 2000000000)
@@ -327,6 +331,25 @@ namespace DSP_Battle
         int swarmIndex = -1;
         int[] bulletIds = new int[bulletCnt];
         int targetEnemyId = -1;
+
+        internal int SwarmIndex => swarmIndex;
+        internal DropletSync.Fleet Remote;
+        private StarData Star => Remote == null ? GameMain.localStar : Remote.Star;
+        private PlanetData Planet => Remote == null ? GameMain.localPlanet : Remote.Planet;
+        private VectorLF3 OwnerPosition => Remote?.Position ?? GameMain.mainPlayer.uPosition;
+        private EnemySorterSpace Sorter => Remote?.Sorter ?? Droplets.enemySorter;
+        private List<int> Charge => Remote?.Charge ?? Droplets.warpRushCharge;
+
+        private void SpendEnergy(double amount)
+        {
+            if (Remote == null) Droplets.ForceConsumeMechaEnergy(amount);
+            else
+            {
+                Remote.Spent += amount;
+                Remote.Energy = Math.Max(0, Remote.Energy - amount);
+            }
+        }
+
         int randSeed = 0;
         VectorLF3[] bulletRandPos;
 
@@ -427,6 +450,7 @@ namespace DSP_Battle
 
         public void Retreat()
         {
+            if (MP.IsClient) return;
             if (!DiscoverSpaceEnemy() && state >= 2)
             {
                 state = 4;
@@ -436,11 +460,11 @@ namespace DSP_Battle
         bool CreateBulltes()
         {
             if (swarmIndex < 0) return false;
-            DysonSwarm swarm = GetSwarm();
+            RendererSphere swarm = GetRenderer();
             if (swarm == null) return false;
 
             VectorLF3 beginUPos = GetIdleUPos();
-            VectorLF3 endUPos = beginUPos + (GameMain.localPlanet == null ? (VectorLF3)(GameMain.mainPlayer.uRotation * new VectorLF3(0, 0, 300)) : new VectorLF3(0, 0, 300));
+            VectorLF3 endUPos = beginUPos + (Planet == null ? (VectorLF3)(GameMain.mainPlayer.uRotation * new VectorLF3(0, 0, 300)) : new VectorLF3(0, 0, 300));
             bool validTarget = false;
             if (CheckOrSearchTarget() || forceLaunchState > 0)
             {
@@ -478,11 +502,11 @@ namespace DSP_Battle
         {
             if(forceLaunchState > 0)
             {
-                if(Droplets.enemySorter.sortedPool != null && Droplets.enemySorter.sortedPool.Count > 0)
+                if(Sorter.sortedPool != null && Sorter.sortedPool.Count > 0)
                 {
-                    int idx = Utils.RandInt(0, Droplets.enemySorter.sortedPool.Count);
-                    targetEnemyId = Droplets.enemySorter.sortedPool[idx].enemyId;
-                    if(Droplets.enemySorter.sortedPool[idx].isUnit)
+                    int idx = Utils.RandInt(0, Sorter.sortedPool.Count);
+                    targetEnemyId = Sorter.sortedPool[idx].enemyId;
+                    if(Sorter.sortedPool[idx].isUnit)
                         curTargetLockTime = 0;
                     return true;
                 }
@@ -493,11 +517,11 @@ namespace DSP_Battle
             }
             else
             {
-                if (Droplets.enemySorter.sortedPoolNear != null && Droplets.enemySorter.sortedPoolNear.Count > 0)
+                if (Sorter.sortedPoolNear != null && Sorter.sortedPoolNear.Count > 0)
                 {
-                    int idx = Utils.RandInt(0, Droplets.enemySorter.sortedPoolNear.Count);
-                    targetEnemyId = Droplets.enemySorter.sortedPoolNear[idx].enemyId;
-                    if (Droplets.enemySorter.sortedPoolNear[idx].isUnit)
+                    int idx = Utils.RandInt(0, Sorter.sortedPoolNear.Count);
+                    targetEnemyId = Sorter.sortedPoolNear[idx].enemyId;
+                    if (Sorter.sortedPoolNear[idx].isUnit)
                         curTargetLockTime = 0;
                     return true;
                 }
@@ -520,8 +544,8 @@ namespace DSP_Battle
             EnemyDFHiveSystem[] dfHivesByAstro = sector.dfHivesByAstro;
             Vector3 currentUPos = GetCurrentUPos();
             if (distanceCenterIsMecha)
-                currentUPos = GameMain.mainPlayer.uPosition;
-            Vector3 mechaUPos = GameMain.mainPlayer.uPosition;
+                currentUPos = OwnerPosition;
+            Vector3 mechaUPos = OwnerPosition;
             float defaultCheckDistance2 = 60000f * 60000f;
             if (forceLaunchState > 0)// 手动launch的水滴寻敌距离是无限的，否则只有以 水滴/机甲(取决于nearMecha的值) 本身为中心的1.5AU半径
             {
@@ -546,7 +570,7 @@ namespace DSP_Battle
                     }
                     else
                     {
-                        if (GameMain.localStar == null)
+                        if (Star == null)
                             continue;
                         EnemyDFHiveSystem enemyDFHiveSystem = dfHivesByAstro[ptr.originAstroId - 1000000];
                         if (enemyDFHiveSystem == null)
@@ -658,7 +682,7 @@ namespace DSP_Battle
                     {
                         EnemyDFHiveSystem[] dfHivesByAstro = sector.dfHivesByAstro;
                         int hiveAstroId = ptr.originAstroId - 1000000;
-                        if (hiveAstroId >= 0 && hiveAstroId <= AssaultController.invincibleHives.Length)
+                        if (hiveAstroId >= 0 && hiveAstroId < AssaultController.invincibleHives.Length)
                         {
                             if (AssaultController.invincibleHives[hiveAstroId] >= 0 && curTargetLockTime > 60 && !ptr.isAssaultingUnit) // 攻击/追击近乎无敌的虚空同化中的目标超过一秒后会尝试切换目标
                             {
@@ -673,7 +697,7 @@ namespace DSP_Battle
                         if (hiveAstroId >= 0 && hiveAstroId < dfHivesByAstro.Length)
                         {
                             EnemyDFHiveSystem enemyDFHiveSystem = dfHivesByAstro[ptr.originAstroId - 1000000];
-                            if (enemyDFHiveSystem.starData?.index == swarmIndex)
+                            if (enemyDFHiveSystem?.starData?.index == swarmIndex)
                             {
                                 return true;
                             }
@@ -694,8 +718,8 @@ namespace DSP_Battle
         // 发现附近的敌人
         public bool DiscoverSpaceEnemy()
         {
-            VectorLF3 centerPosU = GameMain.mainPlayer.uPosition;
-            bool checkAssaultLancerOnly = GameMain.localPlanet != null;
+            VectorLF3 centerPosU = OwnerPosition;
+            bool checkAssaultLancerOnly = Planet != null;
             SpaceSector sector = GameMain.data.spaceSector;
             EnemyData[] enemyPool = sector.enemyPool;
             int enemyCursor = sector.enemyCursor;
@@ -734,12 +758,12 @@ namespace DSP_Battle
                     }
                     if (ptr.dfTinderId == 0)
                     {
-                        if (GameMain.localStar == null)
+                        if (Star == null)
                         {
                             break;
                         }
                         EnemyDFHiveSystem enemyDFHiveSystem2 = dfHivesByAstro[ptr.originAstroId - 1000000];
-                        if (enemyDFHiveSystem2 != null && enemyDFHiveSystem2.starData != GameMain.localStar)
+                        if (enemyDFHiveSystem2 != null && enemyDFHiveSystem2.starData != Star)
                         {
                             continue;
                         }
@@ -773,25 +797,25 @@ namespace DSP_Battle
 
             if (swarmIndex < 0)
             {
-                swarmIndex = GameMain.localStar != null ? GameMain.localStar.index : -1;
+                swarmIndex = Star != null ? Star.index : -1;
             }
-            if (GameMain.localStar == null)
+            if (Star == null)
             {
                 SetStandby();
                 return;
             }
-            else if (GameMain.localStar.index != swarmIndex)
+            else if (Star.index != swarmIndex)
             {
                 SetStandby();
                 return;
             }
-            DysonSwarm swarm = GetSwarm();
+            RendererSphere swarm = GetRenderer();
             if (swarm == null)
             {
                 state = 0;
                 return;
             }
-            int playerSwarmIndex = GameMain.localStar != null ? GameMain.localStar.index : -1;
+            int playerSwarmIndex = Star != null ? Star.index : -1;
             //Utils.Log($"playerindex {playerSwarmIndex}/swarm{swarmIndex}, and state = {state}, forceL={forceLaunchState}, discover?{DiscoverSpaceEnemy()}", 60);
             bool checkNearEnemy = false;
             if (GameMain.instance.timei % 30 == dropletIndex % 30)
@@ -804,13 +828,13 @@ namespace DSP_Battle
                 if(!Launch(playerSwarmIndex))
                     forceLaunchState = 0;
             }
-            if (swarm.bulletPool.Length <= bulletIds[0])
+            if (swarm.bulletPool.Length <= bulletIds[0] || (state > 0 && swarm.bulletPool[bulletIds[0]].id != bulletIds[0]))
             {
                 state = 0;
                 return;
             }
 
-            if (GameMain.localStar == null || GameMain.localStar.index != swarmIndex)//机甲所在星系和水滴不一样，让水滴返回
+            if (Star == null || Star.index != swarmIndex)//机甲所在星系和水滴不一样，让水滴返回
             {
                 SetStandby();
                 return;
@@ -829,12 +853,12 @@ namespace DSP_Battle
                 if (validTargetEnemy)
                 {
                     if (!hasNearEnemy)
-                        Droplets.ForceConsumeMechaEnergy(Droplets.energyConsumptionPerTick * ratio * 10 * SkillPoints.dropletEnergyPunishmentRate); // 主动出击状态且攻击的远程敌人，10倍耗能
+                        SpendEnergy(Droplets.energyConsumptionPerTick * ratio * 10 * SkillPoints.dropletEnergyPunishmentRate); // 主动出击状态且攻击的远程敌人，10倍耗能
                     else
-                        Droplets.ForceConsumeMechaEnergy(Droplets.energyConsumptionPerTick * ratio);
+                        SpendEnergy(Droplets.energyConsumptionPerTick * ratio);
                 }
                 else
-                    Droplets.ForceConsumeMechaEnergy(Droplets.energyConsumptionPerTick * ratio / 100);
+                    SpendEnergy(Droplets.energyConsumptionPerTick * ratio / 100);
             }
 
             if (state >= 2 && state <= 3 && !working) //如果因为机甲能量水平不够，水滴会停在原地，但是如果战斗状态结束了，那么水滴会无视能量限制继续正常Update（正常Update会在战斗结束后让水滴立刻进入4阶段回机甲）
@@ -890,7 +914,7 @@ namespace DSP_Battle
                     {
                         SetStandby();
                     }
-                    else if ((newEnd - newBegin).magnitude <= Configs.dropletSpd * 0.3f && GameMain.localPlanet == null)
+                    else if ((newEnd - newBegin).magnitude <= Configs.dropletSpd * 0.3f && Planet == null)
                     {
                         RetargetAllBullet(newBegin, newEnd, bulletIds.Length, maxPosDelta, maxPosDelta, Configs.dropletSpd * 0.05f * (0.8 + 0.02 * dropletIndex));
                     }
@@ -911,14 +935,14 @@ namespace DSP_Battle
                     if (Rank.rank >= 6 || Configs.developerMode) // 水滴快速接近
                     {
                         double warpRushDist = (enemyUPos - newBegin).magnitude - exceedDis;
-                        if (warpRushDist > Droplets.warpRushDistThr && Droplets.warpRushCharge[dropletIndex] >= Droplets.warpRushNeed)
+                        if (warpRushDist > Droplets.warpRushDistThr && Charge[dropletIndex] >= Droplets.warpRushNeed)
                         {
-                            Droplets.warpRushCharge[dropletIndex] = -5;
+                            Charge[dropletIndex] = -5;
                             realSpd = 12 * warpRushDist;
                         }
-                        else if (Droplets.warpRushCharge[dropletIndex] < 0)
+                        else if (Charge[dropletIndex] < 0)
                         {
-                            int phase = -Droplets.warpRushCharge[dropletIndex];
+                            int phase = -Charge[dropletIndex];
                             realSpd = 60 / phase * warpRushDist;
                         }
                     }
@@ -969,6 +993,7 @@ namespace DSP_Battle
 
         int Attack(int damage)
         {
+            if (MP.IsClient) return 0;
             SkillTarget target;
             SkillTarget caster;
             SpaceSector sector = GameMain.data.spaceSector;
@@ -978,7 +1003,7 @@ namespace DSP_Battle
                 target.id = ptr.id;
                 target.astroId = ptr.originAstroId;
                 target.type = ETargetType.Enemy;
-                caster.id = 1;
+                caster.id = Remote?.Owner ?? (MP.IsHost ? DSPCore.Multiplayer.Session.LocalPlayerId : (ushort)1);
                 caster.type = ETargetType.Player;
                 caster.astroId = 0;
                 ref CombatStat stat = ref sector.skillSystem.DamageObject(damage, 1, ref target, ref caster);
@@ -986,13 +1011,19 @@ namespace DSP_Battle
                 {
                     if (Relic.HaveRelic(0, 10))
                     {
-                        Droplets.DamageGrow();
-                        Droplets.RestoreMechaEnergy(Relic.dropletEnergyRestore);
+                        Droplets.DamageGrow(Remote == null);
+                        if (Remote == null) Droplets.RestoreMechaEnergy(Relic.dropletEnergyRestore);
+                        else Remote.Restored += Relic.dropletEnergyRestore;
                     }
                     if(AssaultController.CheckCasterOrTargetHasModifier(ref target) && AssaultController.modifier[4] > 0) // modifier 4
                     {
                         if(Utils.RandDouble() * 100 < AssaultController.modifier[4])
                         {
+                            if (Remote != null)
+                            {
+                                Remote.Lost |= 1 << dropletIndex;
+                                return damage;
+                            }
                             int fleetIndex = dropletIndex / 3;
                             int fighterIndex = dropletIndex % 3;
                             ModuleFleet[] fleets = GameMain.mainPlayer?.mecha?.spaceCombatModule?.moduleFleets;
@@ -1007,13 +1038,13 @@ namespace DSP_Battle
             return damage;
         }
 
-        VectorLF3 GetCurrentUPos()
+        internal VectorLF3 GetCurrentUPos()
         {
             VectorLF3 uPos000 = GetIdleUPos();
-            DysonSwarm swarm = GetSwarm();
+            RendererSphere swarm = GetRenderer();
 
             if (state <= 0 || swarm == null) return uPos000;
-            if (swarm.bulletPool.Length <= bulletIds[0])
+            if (swarm.bulletPool.Length <= bulletIds[0] || swarm.bulletPool[bulletIds[0]].id != bulletIds[0])
             {
                 state = 0;
                 return uPos000;
@@ -1024,7 +1055,8 @@ namespace DSP_Battle
             float lastMaxt = swarm.bulletPool[bulletIds[0]].maxt;
             VectorLF3 uBegin = swarm.bulletPool[bulletIds[0]].uBegin;
             VectorLF3 uEnd = swarm.bulletPool[bulletIds[0]].uEnd;
-            uBegin = (uEnd - uBegin) * lastT / lastMaxt + uBegin;
+            if (lastMaxt > 0f)
+                uBegin = (uEnd - uBegin) * lastT / lastMaxt + uBegin;
             return uBegin;
         }
 
@@ -1038,18 +1070,18 @@ namespace DSP_Battle
 
             int group = dropletIndex / 3 % 8;
             int secondary = dropletIndex % 3;
-            if (GameMain.localPlanet != null)
+            if (Planet != null)
             {
                 //int planetId = GameMain.localPlanet.id;
                 //AstroData[] astroPoses = GameMain.galaxy.astrosData;
-                float distance2Center = GameMain.localPlanet.realRadius + 100;
-                endPos = GameMain.localPlanet.uPosition + new VectorLF3((group & 4) > 0 ? 1 : -1, (group & 2) > 0 ? 1 : -1, (group & 1) > 0 ? 1 : -1) * distance2Center;
+                float distance2Center = Planet.realRadius + 100;
+                endPos = Planet.uPosition + new VectorLF3((group & 4) > 0 ? 1 : -1, (group & 2) > 0 ? 1 : -1, (group & 1) > 0 ? 1 : -1) * distance2Center;
                 endPos += new VectorLF3((secondary - 1) * 50, 0, 0);
             }
             else
             {
                 float distance2Center = 0;
-                endPos = GameMain.mainPlayer.uPosition + new VectorLF3((group & 4) > 0 ? 1 : -1, (group & 2) > 0 ? 1 : -1, (group & 1) > 0 ? 1 : -1) * distance2Center;
+                endPos = OwnerPosition + new VectorLF3((group & 4) > 0 ? 1 : -1, (group & 2) > 0 ? 1 : -1, (group & 1) > 0 ? 1 : -1) * distance2Center;
                 endPos += (VectorLF3)(GameMain.mainPlayer.uRotation * new VectorLF3((secondary - 1) * 0, 0, 0));
             }
 
@@ -1086,7 +1118,7 @@ namespace DSP_Battle
         /// </summary>
         void HoverHere(VectorLF3 upos)
         {
-            DysonSwarm swarm = GetSwarm();
+            RendererSphere swarm = GetRenderer();
             if (swarm != null)
             {
                 if (swarm.bulletPool.Length > bulletIds[0])
@@ -1106,10 +1138,10 @@ namespace DSP_Battle
         void RetargetAllBullet(VectorLF3 newUBegin, VectorLF3 newUEnd, int bulletNum, int randomBeginRatio, int randomEndRatio, double speed) //如果只更新uEnd，不更新maxt等其他信息，则不要使用这个函数
         {
             if (swarmIndex < 0) return;
-            DysonSwarm swarm = GetSwarm();
+            RendererSphere swarm = GetRenderer();
 
             if (swarm == null) return;
-            if (swarm.bulletPool.Length <= bulletIds[0])
+            if (swarm.bulletPool.Length <= bulletIds[0] || swarm.bulletPool[bulletIds[0]].id != bulletIds[0])
             {
                 state = 0;
                 return;
@@ -1155,15 +1187,14 @@ namespace DSP_Battle
         {
             state = state >= 0 ? 0 : state;
             if (swarmIndex < 0) return;
-            DysonSwarm swarm = GetSwarm();
+            RendererSphere swarm = GetRenderer();
 
             if (swarm == null) return;
             for (int i = beginIndex; i < bulletIds.Length; i++)
             {
-                if (swarm.bulletPool.Length <= bulletIds[i]) continue;
-                swarm.bulletPool[bulletIds[i]].uBegin = new VectorLF3(0, 0, 0);
-                swarm.bulletPool[bulletIds[i]].uEnd = new VectorLF3(1, 2, 3);
+                if (bulletIds[i] == 0) continue;
                 swarm.RemoveBullet(bulletIds[i]);
+                bulletIds[i] = 0;
             }
         }
 
@@ -1175,7 +1206,7 @@ namespace DSP_Battle
                 state = 0;
                 return;
             }
-            DysonSwarm swarm = GetSwarm();
+            RendererSphere swarm = GetRenderer();
 
             if (swarm == null) return;
             if (state < 0) return;
@@ -1187,19 +1218,7 @@ namespace DSP_Battle
             state = 0;
         }
 
-        DysonSwarm GetSwarm()
-        {
-            if (swarmIndex >= 0 && swarmIndex < GameMain.galaxy.starCount)
-            {
-                if (RendererSphere.vanillaSpheres[swarmIndex] == null)
-                    RendererSphere.vanillaSpheres[swarmIndex] = GameMain.data.CreateDysonSphere(swarmIndex);
-                return RendererSphere.vanillaSpheres[swarmIndex]?.swarm; // 此处决定要不要用rendererSphere里面的独立颜色的子弹
-            }
-            else
-            {
-                return null;
-            }
-        }
+        RendererSphere GetRenderer() => RendererSphere.GetSphere(swarmIndex);
 
         public void Export(BinaryWriter w)
         {
@@ -1233,6 +1252,12 @@ namespace DSP_Battle
             }
             targetEnemyId = r.ReadInt32();
             randSeed = r.ReadInt32();
+            if (state > 0) // 轨迹池不跨存档，读档后让水滴回到机甲重新起飞
+            {
+                state = 0;
+                for (int i = 0; i < bulletIds.Length; i++)
+                    bulletIds[i] = 0;
+            }
         }
     }
     public enum EDropletState//-1空-根本没有水滴，0有水滴-正在机甲中待命，1刚刚从机甲出来-慢，2攻击-飞向目标或在太空中待命，3攻击-已越过目标准备折返，4强制返航,5马上要回到机甲-慢

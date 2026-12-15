@@ -49,6 +49,9 @@ namespace DSP_Battle
             }
         }
 
+        internal int targetPlanetId;
+        internal AssaultHive() { }
+
         public AssaultHive(int starIndex, int orbitIndex, int listIndex)
         {
             this.oriAstroId = 1000000 + starIndex * 8 + orbitIndex + 1;
@@ -68,6 +71,7 @@ namespace DSP_Battle
 
         public void CreateOrGetHive()
         {
+            if (MP.IsClient) return;
             hive = GameMain.data.spaceSector.dfHivesByAstro[byAstroIndex];
             if(hive == null)
             {
@@ -106,6 +110,7 @@ namespace DSP_Battle
 
         public void LogicTick()
         {
+            if (MP.IsClient) return;
             if (hive == null)
             {
                 state = EAssaultHiveState.Remove;
@@ -157,7 +162,11 @@ namespace DSP_Battle
                     break;
             }
 
-            // Update invincible and modifier array
+            UpdateIndices();
+        }
+
+        internal void UpdateIndices()
+        {
             // if not removing or assaulting state, add me to the invincibleHives array
             if (state == EAssaultHiveState.Idle || state == EAssaultHiveState.Expand || state == EAssaultHiveState.Assemble)
             {
@@ -262,8 +271,6 @@ namespace DSP_Battle
                         if (realDebuff > GameMain.data.history.kineticDamageScale)
                             realDebuff = GameMain.data.history.kineticDamageScale;
                         int realDebuffInt = (int)(realDebuff * 100);
-                        realDebuff = realDebuffInt * 1.0f / 100f;
-                        GameMain.data.history.kineticDamageScale -= realDebuff;
                         AssaultController.modifier[6] = -realDebuffInt; // 设置为负数
                     }
                     value = AssaultController.modifier[7];
@@ -273,8 +280,6 @@ namespace DSP_Battle
                         if (realDebuff > GameMain.data.history.energyDamageScale)
                             realDebuff = GameMain.data.history.energyDamageScale;
                         int realDebuffInt = (int)(realDebuff * 100);
-                        realDebuff = realDebuffInt * 1.0f / 100f;
-                        GameMain.data.history.energyDamageScale -= realDebuff;
                         AssaultController.modifier[7] = -realDebuffInt; // 设置为负数
                     }
                     value = AssaultController.modifier[8];
@@ -284,8 +289,6 @@ namespace DSP_Battle
                         if (realDebuff > GameMain.data.history.blastDamageScale)
                             realDebuff = GameMain.data.history.blastDamageScale;
                         int realDebuffInt = (int)(realDebuff * 100);
-                        realDebuff = realDebuffInt * 1.0f / 100f;
-                        GameMain.data.history.blastDamageScale -= realDebuff;
                         AssaultController.modifier[8] = -realDebuffInt; // 设置为负数
                     }
                     value = AssaultController.modifier[9];
@@ -295,10 +298,9 @@ namespace DSP_Battle
                         if (realDebuff > GameMain.data.history.magneticDamageScale)
                             realDebuff = GameMain.data.history.magneticDamageScale;
                         int realDebuffInt = (int)(realDebuff * 100);
-                        realDebuff = realDebuffInt * 1.0f / 100f;
-                        GameMain.data.history.magneticDamageScale -= realDebuff;
                         AssaultController.modifier[9] = -realDebuffInt; // 设置为负数
                     }
+                    Bonuses.Apply();
                 }
 
             }
@@ -657,6 +659,7 @@ namespace DSP_Battle
                     }
                     int num15 = 100 - num14 * (num2);
                     hive.evolve.threat = 0;
+                    targetPlanetId = targetAstroId;
                     hive.LaunchLancerAssault(EAggressiveLevel.Normal, tarPos, maxHatredPos, targetAstroId, assaultNum, num14);
                     hive.evolve.threat = 0;
                     hive.evolve.threatshr = 0;

@@ -189,7 +189,7 @@ namespace DSP_Battle
             {
                 purgeButtonObj.SetActive(true);
 
-                if (PlanetBombing.purgeReady)
+                if (PlanetBombing.purgeReady || (MP.Active && BombSync.OwnPurge))
                 {
                     purgeButton.enabled = true;
                     purgeBackGrayIconObj.SetActive(false);
@@ -216,7 +216,7 @@ namespace DSP_Battle
             {
                 guideButtonObj.SetActive(true);
 
-                if (PlanetBombing.guideReady)
+                if (PlanetBombing.guideReady && BombSync.CanGuide)
                 {
                     guideButton.enabled = true;
                     guideBackGrayIconObj.SetActive(false);
@@ -249,6 +249,7 @@ namespace DSP_Battle
                 UIRealtimeTip.Popup("只能在行星上启动".Translate());
                 return;
             }
+            if (!PlanetBombing.guideReady || !BombSync.CanGuide || !GameMain.history.TechUnlocked(BattleProtos.GuideTechId)) return;
             PlanetBombing.LaunchGuideBombing();
         }
 
@@ -257,6 +258,17 @@ namespace DSP_Battle
             if (GameMain.localPlanet == null)
             {
                 UIRealtimeTip.Popup("只能在行星上启动".Translate());
+                return;
+            }
+            if (MP.Active && BombSync.OwnPurge)
+            {
+                BombSync.StopLocalPurge();
+                return;
+            }
+            if (Rank.rank < 7 || !PlanetBombing.purgeReady) return;
+            if (MP.IsClient)
+            {
+                BombSync.ClientRequestPurgeStart(GameMain.localPlanet.id);
                 return;
             }
             if (SkillPoints.UnusedPoints() > 0)
