@@ -365,7 +365,7 @@ namespace DSP_Battle
                 IntoOtherSave();
                 return;
             }
-            MP.Reset(false);
+            MP.Reset();
             Configs.Import(r);
             Droplets.Import(r);
             Rank.Import(r);
@@ -385,7 +385,7 @@ namespace DSP_Battle
 
         public void IntoOtherSave()
         {
-            MP.Reset(MP.IsClient);
+            MP.Reset();
             Configs.IntoOtherSave();
             Droplets.IntoOtherSave();
             Rank.IntoOtherSave();

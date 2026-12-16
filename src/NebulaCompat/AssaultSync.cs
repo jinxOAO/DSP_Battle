@@ -15,13 +15,6 @@ namespace DSP_Battle
                 UIDialogPatch.ShowUIDialog("虚空入侵结束".Translate(), message);
                 BattleBGMController.SetWaveFinished();
             });
-            MP.RegisterRelay("autoFire", 1, (reader, _) =>
-            {
-                if (!voidInvasionEnabled) return;
-                StarCannonAutoFire.autoFireEnabled = reader.ReadBoolean();
-                StarCannonAutoFire.RefreshUI();
-                MP.Publish();
-            });
             MP.RegisterRelay("echo", 5, (reader, _) =>
             {
                 if (!Relic.HaveRelic(4, 7) || reader.ReadInt32() != Configs.totalWave) return;

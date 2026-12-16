@@ -9,14 +9,16 @@ namespace DSP_Battle
 {
     internal static class MP
     {
-        private const string Prefix = GUID + ".mp1.";
+        private const string Protocol = "2";
+        private const string Prefix = GUID + ".mp" + Protocol + ".";
+        private const string AutoFire = Prefix + "autoFire";
         private const string Snapshot = "snapshot";
         private static readonly Dictionary<ushort, long> requests = new Dictionary<ushort, long>();
         private static readonly Dictionary<ushort, long> snapshotTicks = new Dictionary<ushort, long>();
         private static readonly Dictionary<string, long> received = new Dictionary<string, long>();
         private static readonly List<Section> sections = new List<Section>();
         private static long room, sequence, baseline;
-        private static byte[] pending;
+        private static ModContext mod;
         private static bool ready, loading, clientSession, lobby;
         private static ushort assignedId;
         internal static ushort LocalPlayerId => assignedId != 0 ? assignedId : Multiplayer.Session.LocalPlayerId;
@@ -34,10 +36,24 @@ namespace DSP_Battle
             internal byte[] Last;
         }
 
-        internal static void Register(ModContext mod)
+        internal static void Register(ModContext context)
         {
-            string protocol = FormattableString.Invariant($"{Configs.versionString}/1/{voidInvasionMaxFrequency.Value}/{fastStart.Value}/{invasionActiveByDefault.Value}/{newYearFirework.Value}");
-            mod.RegisterModSync(protocol, WriteJoin, ReadJoin, (host, local) => host == local);
+            mod = context;
+            // 开局和入侵由主机决定，本地偏好随时可改，握手只比较模组与协议版本。
+            mod.RegisterModSyncWhenWorldReady(Configs.versionString + "/" + Protocol, WriteJoin, ReadJoin);
+            var assault = RegisterSection("assault", AssaultSync.Write, AssaultSync.Read);
+            mod.RegisterStateChange(AutoFire, reader =>
+            {
+                if (!Ready || !AssaultController.voidInvasionEnabled || reader.BaseStream.Length != sizeof(long) + 1
+                    || reader.ReadInt64() != room) return false;
+                byte value = reader.ReadByte();
+                if (value > 1) return false;
+                StarCannonAutoFire.autoFireEnabled = value != 0;
+                StarCannonAutoFire.RefreshUI();
+                // DSPCore 转发时排除发起者。下一份主机快照也要确认两次发布之间的连续切换。
+                if (IsHost) assault.Last = null;
+                return true;
+            });
             Multiplayer.OnSessionChanged(session =>
             {
                 if (session.IsActive)
@@ -48,7 +64,7 @@ namespace DSP_Battle
                     return;
                 }
                 if (!clientSession) BombSync.EndSession();
-                Reset(false);
+                Reset();
                 if (!clientSession && GameMain.isRunning && GameMain.mainPlayer?.mecha != null) Bonuses.Adopt();
                 assignedId = 0;
                 lobby = false;
@@ -102,7 +118,6 @@ namespace DSP_Battle
                 ready = true;
                 refreshIn = 0;
             });
-            RegisterSection("assault", AssaultSync.Write, AssaultSync.Read);
             RegisterSection("progress", ProgressSync.Write, ProgressSync.Read);
             RegisterSection("relics", ProgressSync.WriteRelics, ProgressSync.ReadRelics);
             RegisterSection("stars", ProgressSync.WriteStars, ProgressSync.ReadStars);
@@ -115,20 +130,18 @@ namespace DSP_Battle
             DropletSync.Register();
         }
 
-        private static void RegisterSection(string name, Action<BinaryWriter> write, Action<BinaryReader> read)
+        private static Section RegisterSection(string name, Action<BinaryWriter> write, Action<BinaryReader> read)
         {
-            sections.Add(new Section { Name = name, Write = write, Read = read });
+            var section = new Section { Name = name, Write = write, Read = read };
+            sections.Add(section);
             RegisterPacket(name, read);
+            return section;
         }
 
-        internal static void Reset(bool keepJoin)
+        internal static void Reset()
         {
-            if (!keepJoin || pending == null)
-            {
-                pending = null;
-                if (!IsHost || !lobby) room = 0;
-                baseline = 0;
-            }
+            if (!IsHost || !lobby) room = 0;
+            baseline = 0;
             ready = false;
             refreshIn = 0;
             sequence = 0;
@@ -160,11 +173,12 @@ namespace DSP_Battle
 
         private static void ReadJoin(BinaryReader r)
         {
-            Reset(false);
             clientSession = true;
             room = r.ReadInt64();
             baseline = r.ReadInt64();
-            pending = r.ReadBytes(checked((int)(r.BaseStream.Length - r.BaseStream.Position)));
+            // DSPCore 已执行 IntoOtherSave。首帧再向主机补取载入期间的变化和本机编号。
+            refreshIn = 1;
+            if (r.BaseStream.Position < r.BaseStream.Length) ReadState(r);
         }
 
         private static void WriteState(BinaryWriter w)
@@ -186,13 +200,6 @@ namespace DSP_Battle
                 || GameMain.history == null || GameMain.data.dysonSpheres == null || EventSystem.recorder == null) return;
             if (IsClient)
             {
-                if (pending != null)
-                {
-                    if (pending.Length > 0) Multiplayer.Read(pending, ReadState);
-                    pending = null;
-                    refreshIn = 1;
-                }
-                // 载入星系期间忽略增量，首帧补取最新状态。未收到回包时继续重试。
                 if (refreshIn > 0 && --refreshIn == 0)
                 {
                     refreshIn = 180;
@@ -220,6 +227,17 @@ namespace DSP_Battle
             }
         }
 
+        internal static bool SendAutoFire(bool enabled)
+        {
+            if (!Ready || !AssaultController.voidInvasionEnabled) return false;
+            if (IsHost) EnsureRoom();
+            return Multiplayer.SendStateChange(AutoFire, w =>
+            {
+                w.Write(room);
+                w.Write(enabled);
+            });
+        }
+
         internal static bool Request(string name, Action<BinaryWriter> write)
         {
             return IsClient && (Ready || name == Snapshot) && Multiplayer.SendHostRelay(Prefix + name, w =>
@@ -232,11 +250,13 @@ namespace DSP_Battle
 
         internal static void RegisterRelay(string name, int maxBytes, Action<BinaryReader, ushort> handle)
         {
-            Multiplayer.RegisterHostRelay(Prefix + name, GUID, (bytes, context) =>
+            mod.RegisterHostRelay(Prefix + name, (bytes, context) =>
             {
                 ushort player = context.SenderPlayerId;
-                if (!IsHost || !Ready || context.IsLocalEcho || context.SenderIsHost || player == 0
+                if (!IsHost || !Ready || room == 0 || context.IsLocalEcho || context.SenderIsHost || player == 0
                     || bytes.Length < 16 || bytes.Length > 16 + maxBytes) return;
+                var players = Multiplayer.Session.Players;
+                if (players.Count > 0 && !players.Contains(player)) return;
                 try
                 {
                     Multiplayer.Read(bytes, r =>
@@ -276,7 +296,7 @@ namespace DSP_Battle
 
         internal static void RegisterPacket(string name, Action<BinaryReader> handle)
         {
-            Multiplayer.RegisterPacket(Prefix + name, GUID, (bytes, context) =>
+            mod.RegisterPacket(Prefix + name, (bytes, context) =>
             {
                 if (!IsClient || !context.SenderIsHost || context.IsLocalEcho || bytes.Length < 16) return;
                 if (!Ready && (name != Snapshot || refreshIn == 0 || loading || !GameMain.isRunning)) return;

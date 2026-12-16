@@ -57,13 +57,9 @@ namespace DSP_Battle
 
         public static void OnAutoFireCheckboxClick()
         {
-            if (MP.IsClient)
-            {
-                MP.Request("autoFire", w => w.Write(!autoFireEnabled));
-                return;
-            }
-            autoFireEnabled = !autoFireEnabled;
-            MP.Publish();
+            bool enabled = !autoFireEnabled;
+            if (MP.Active && !MP.SendAutoFire(enabled)) return;
+            autoFireEnabled = enabled;
             RefreshUI();
         }
 

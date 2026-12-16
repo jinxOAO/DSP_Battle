@@ -1,3 +1,4 @@
+using DSPCore;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
@@ -64,7 +65,7 @@ namespace DSP_Battle
         internal static void Register()
         {
             MP.RegisterPacket(StatePacket, Read);
-            MP.RegisterRelay("fleet", 41, ReceiveFleet);
+            MP.RegisterRelay("fleet", 21, ReceiveFleet);
             MP.RegisterPacket("dropletCost", r =>
             {
                 Droplets.ForceConsumeMechaEnergy(r.ReadDouble());
@@ -109,9 +110,6 @@ namespace DSP_Battle
                 if (mask == 0) return;
                 w.Write(forced);
                 w.Write(star.index);
-                w.Write(GameMain.localPlanet?.id ?? 0);
-                VectorLF3 pos = GameMain.mainPlayer.uPosition - star.uPosition;
-                w.Write((float)pos.x); w.Write((float)pos.y); w.Write((float)pos.z);
                 w.Write(mecha.coreEnergy);
                 w.Write(module.attackRelay);
             });
@@ -121,20 +119,21 @@ namespace DSP_Battle
         {
             int mask = r.ReadInt32();
             if (mask == 0) { PlayerLeft(sender); return; }
-            int forced = r.ReadInt32(), starIndex = r.ReadInt32(), planetId = r.ReadInt32();
-            var pos = new VectorLF3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+            int forced = r.ReadInt32(), starIndex = r.ReadInt32();
             double energy = r.ReadDouble();
             bool relay = r.ReadBoolean();
             int count = Mathf.Min(Slots, GameMain.mainPlayer.mecha.spaceCombatModule.fleetCount * 3);
             if (!GameMain.history.TechUnlocked(BattleProtos.BosonTechId) || (uint)mask >= 1 << count || (forced & ~mask) != 0 || (uint)starIndex >= GameMain.galaxy.starCount
-                || !(pos.magnitude < 2400000) || !(energy >= 0 && energy < 1e16)) return;
+                || !(energy >= 0 && energy < 1e16)) return;
+            if (!Multiplayer.TryGetPlayerLocation(sender, out int planetId, out var position)) return;
             var star = GameMain.galaxy.stars[starIndex];
+            if (!((position - star.uPosition).magnitude < 2400000)) return;
             PlanetData planet = null;
-            if (planetId != 0)
+            if (planetId > 0)
             {
                 if (planetId / 100 != star.id || planetId % 100 == 0) return;
                 planet = GameMain.galaxy.PlanetById(planetId);
-                if (planet == null || planet.star != star || !((star.uPosition + pos - planet.uPosition).magnitude < planet.realRadius + 2000)) return;
+                if (planet == null || planet.star != star || !((position - planet.uPosition).magnitude < planet.realRadius + 2000)) return;
             }
             if (!fleets.TryGetValue(sender, out var fleet)) fleets[sender] = fleet = new Fleet(sender);
             else if (tick - fleet.Updated < 3) return;
@@ -142,7 +141,7 @@ namespace DSP_Battle
             fleet.Updated = tick;
             fleet.Star = star;
             fleet.Planet = planet;
-            fleet.Position = star.uPosition + pos;
+            fleet.Position = position;
             fleet.Energy = energy;
             fleet.AttackRelay = relay;
             if (moved)

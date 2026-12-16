@@ -1,3 +1,4 @@
+using DSPCore;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -65,7 +66,6 @@ namespace DSP_Battle
         private static readonly Dictionary<int, int> clientGuideStopFrame = new Dictionary<int, int>();
 
         private static readonly List<VisualEntry> visualBuffer = new List<VisualEntry>(MaxVisualEntries);
-        private static bool registered;
         private static int frameCounter;
         private static int lastClientBeatFrame = -100000;
         private static byte lastClientBeatFlags;
@@ -103,12 +103,10 @@ namespace DSP_Battle
 
         internal static void Register()
         {
-            if (registered) return;
-            registered = true;
             MP.RegisterPacket(VisualPacket, OnVisualPacket);
             MP.RegisterPacket(MessagePacket, OnMessagePacket);
-            MP.RegisterRelay(RequestPacket, 18, OnHostRequest);
-            MP.RegisterRelay(HeartbeatPacket, 17, OnHostHeartbeat);
+            MP.RegisterRelay(RequestPacket, 6, OnHostRequest);
+            MP.RegisterRelay(HeartbeatPacket, 5, OnHostHeartbeat);
         }
 
         internal static void EndSession()
@@ -302,15 +300,7 @@ namespace DSP_Battle
 
             ApplyLegacyIfNeeded();
 
-            if (!MP.Active || MP.IsHost)
-            {
-                TickGift();
-            }
-            else
-            {
-                PlanetBombing.fireWorkCountDown = 0;
-                PlanetBombing.LastFrameLocalPlanetNotNull = false;
-            }
+            TickGift();
 
             if (IsHost)
             {
@@ -589,7 +579,7 @@ namespace DSP_Battle
                     now.Month == 1 && now.Day == 1 && now.Hour == 0 && now.Minute == 0 && now.Second <= 59)
                 {
                     PlanetBombing.fireWorkCountDown = 599;
-                    if (!PlanetBombing.haveGotNewYearGift)
+                    if (!IsClient && !PlanetBombing.haveGotNewYearGift)
                     {
                         PlanetBombing.haveGotNewYearGift = true;
                         SkillPoints.totalPoints += 100;
@@ -746,7 +736,6 @@ namespace DSP_Battle
                 w.Write(kind);
                 w.Write(action);
                 w.Write(planetId);
-                if (action == 0) WritePosition(w);
             });
         }
 
@@ -757,21 +746,14 @@ namespace DSP_Battle
             {
                 w.Write(flags);
                 w.Write(planetId);
-                WritePosition(w);
             });
         }
 
-        private static void WritePosition(BinaryWriter w)
+        private static bool TryGetPosition(ushort sender, int planetId, out Vector3 pos)
         {
-            Vector3 pos = GameMain.mainPlayer.position;
-            w.Write(pos.x);
-            w.Write(pos.y);
-            w.Write(pos.z);
-        }
-
-        private static bool ReadPosition(BinaryReader r, int planetId, out Vector3 pos)
-        {
-            pos = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+            pos = default;
+            if (!Multiplayer.TryGetPlayerState(sender, out var player) || player.PlanetId != planetId) return false;
+            pos = new Vector3(player.LocalX, player.LocalY, player.LocalZ);
             float radius = GameMain.galaxy.astrosData[planetId].uRadius;
             return pos.magnitude >= radius * 0.5f && pos.magnitude <= radius + 1000f;
         }
@@ -787,15 +769,14 @@ namespace DSP_Battle
                 frameCounter - lastFrame < RequestMinInterval) return;
             lastRequestFrame[sender] = frameCounter;
 
-            if (action == 0 && !IsValidPlanet(planetId))
+            Vector3 position = default;
+            if (action == 0 && (!IsValidPlanet(planetId) || !TryGetPosition(sender, planetId, out position)))
             {
                 Notify(sender, MsgInvalidPlanet);
                 return;
             }
 
             if (action != 0 && !states.ContainsKey(planetId)) return;
-            Vector3 position = default;
-            if (action == 0 && !ReadPosition(r, planetId, out position)) return;
             PlanetState state = GetState(planetId);
             if (kind == 0)
             {
@@ -874,7 +855,7 @@ namespace DSP_Battle
             byte flags = r.ReadByte();
             int planetId = r.ReadInt32();
             if (!IsValidPlanet(planetId)) return;
-            if (!states.TryGetValue(planetId, out PlanetState state) || !ReadPosition(r, planetId, out var position)) return;
+            if (!states.TryGetValue(planetId, out PlanetState state) || !TryGetPosition(sender, planetId, out var position)) return;
 
             if (state.isPurgeBombing && state.purgeOwner == sender && (flags & 1) != 0)
             {

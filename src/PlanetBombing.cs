@@ -278,26 +278,8 @@ namespace DSP_Battle
                 //targetLPos = Utils.RandPosDelta().normalized * planetRadius;
             //}
 
-            ItemProto itemProto = LDB.items.Select(bombItemId);
-            ref SkillSystem skillSystem = ref GameMain.spaceSector.skillSystem;
-            PrefabDesc pdesc = LDB.items.Select(3003).prefabDesc;
-            int astroId = GameMain.localPlanet.astroId;
-            ref LocalCannonade ptr = ref skillSystem.mechaLocalCannonades.Add();
-            ptr.astroId = astroId;
-            ptr.hitIndex = ((itemProto == null) ? 18 : itemProto.prefabDesc.AmmoHitIndex);
-            ptr.minorHitIndex = 17;
-            ptr.caster.type = ETargetType.Player;
-            ptr.caster.id = 1;
-            ptr.targetPos = targetLPos;
-            ptr.distance = (ptr.targetPos - GameMain.mainPlayer.mecha.skillCastLeftL).magnitude;
-            ptr.speed = 8f;
-            ptr.damage = 150000;
-            ptr.blastRadius0 = ((itemProto == null) ? SkillSystem.localCannonadeBlastRadius0 : itemProto.prefabDesc.AmmoBlastRadius0);
-            ptr.blastRadius1 = ((itemProto == null) ? SkillSystem.localCannonadeBlastRadius1 : itemProto.prefabDesc.AmmoBlastRadius1);
-            ptr.blastFalloff = ((itemProto == null) ? SkillSystem.localCannonadeBlastFalloff : itemProto.prefabDesc.AmmoBlastFalloff);
-            ptr.mask = (ETargetTypeMask.Vegetable | ETargetTypeMask.Enemy);
-            ptr.life = 3;
-            skillSystem.audio.AddPlayerAudio(314, 2.1f, GameMain.mainPlayer.uPosition);
+            // 烟花按本机偏好显示，客户端只播放特效。
+            SpawnCannonade(GameMain.localPlanet.id, targetLPos, purgeScale: false, visualOnly: MP.IsClient);
 
             if (Utils.RandDouble() < 0.1)
                 UIRealtimeTip.Popup("新年快乐".Translate(), Utils.RandPosDelta() * 520, false);
