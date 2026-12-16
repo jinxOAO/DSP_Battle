@@ -13,7 +13,7 @@ namespace DSP_Battle
         private const string Prefix = GUID + ".mp" + Protocol + ".";
         private const string AutoFire = Prefix + "autoFire";
         private const string Snapshot = "snapshot";
-        private static readonly Dictionary<ushort, long> requests = new Dictionary<ushort, long>();
+        private static readonly HostRequestStream requests = new HostRequestStream();
         private static readonly Dictionary<ushort, long> snapshotTicks = new Dictionary<ushort, long>();
         private static readonly Dictionary<string, long> received = new Dictionary<string, long>();
         private static readonly List<Section> sections = new List<Section>();
@@ -34,7 +34,7 @@ namespace DSP_Battle
             internal string Name;
             internal Action<BinaryWriter> Write;
             internal Action<BinaryReader> Read;
-            internal byte[] Last;
+            internal SnapshotPublisher Publisher;
         }
 
         internal static void Register(ModContext context)
@@ -52,7 +52,7 @@ namespace DSP_Battle
                 StarCannonAutoFire.autoFireEnabled = value != 0;
                 StarCannonAutoFire.RefreshUI();
                 // DSPCore 转发时排除发起者。下一份主机快照也要确认两次发布之间的连续切换。
-                if (IsHost) assault.Last = null;
+                if (IsHost) assault.Publisher.Invalidate();
                 return true;
             });
             Multiplayer.OnSessionChanged(session =>
@@ -134,6 +134,7 @@ namespace DSP_Battle
         private static Section RegisterSection(string name, Action<BinaryWriter> write, Action<BinaryReader> read)
         {
             var section = new Section { Name = name, Write = write, Read = read };
+            section.Publisher = new SnapshotPublisher(write, body => Send(name, body));
             sections.Add(section);
             RegisterPacket(name, read);
             return section;
@@ -149,7 +150,7 @@ namespace DSP_Battle
             received.Clear();
             requests.Clear();
             snapshotTicks.Clear();
-            foreach (var section in sections) section.Last = null;
+            foreach (var section in sections) section.Publisher.Invalidate();
             Transactions.Reset();
             ProductionSync.Reset();
             DropletSync.Reset();
@@ -219,12 +220,7 @@ namespace DSP_Battle
         internal static void Publish()
         {
             if (!IsHost || !Ready) return;
-            foreach (var section in sections)
-            {
-                byte[] data = Multiplayer.Write(section.Write);
-                if (section.Last != null && data.SequenceEqual(section.Last)) continue;
-                if (Send(section.Name, w => w.Write(data))) section.Last = data;
-            }
+            foreach (var section in sections) section.Publisher.Publish();
         }
 
         internal static bool SendAutoFire(bool enabled)
@@ -254,20 +250,10 @@ namespace DSP_Battle
         {
             mod.RegisterHostRelay(Prefix + name, (bytes, context) =>
             {
-                ushort player = context.SenderPlayerId;
-                if (context.IsLocalEcho || context.SenderIsHost || bytes.Length < 16 || bytes.Length > 16 + maxBytes
-                    || !IsRemotePlayer(player)) return;
+                if (!Ready || context.SenderPlayerId == LocalPlayerId) return;
                 try
                 {
-                    Multiplayer.Read(bytes, r =>
-                    {
-                        if (r.ReadInt64() != room) return;
-                        long number = r.ReadInt64();
-                        requests.TryGetValue(player, out long last);
-                        if (number <= last) return;
-                        requests[player] = number;
-                        handle(r, player);
-                    });
+                    requests.Dispatch(bytes, context, room, checked(16 + maxBytes), handle);
                 }
                 catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is FormatException)
                 {

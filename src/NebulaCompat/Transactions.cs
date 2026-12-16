@@ -192,23 +192,16 @@ namespace DSP_Battle
             }
 
             t.DeliveryKey = DeliveryKey(player);
-            tickets.Add(player, t);
             var quote = t.Costs.ToArray();
-            var receipts = new List<PlayerInventoryResult>(quote.Length);
+            if (quote.Any(cost => cost.Key <= 0 || cost.Value <= 0)) return;
+            tickets.Add(player, t);
             long deadline = GameMain.gameTick + 600;
-            foreach (var cost in quote)
-                Multiplayer.RequestTakePlayerItem(player, cost.Key, cost.Value, Settle);
-
-            void Settle(PlayerInventoryResult result)
+            Multiplayer.RequestTakePlayerItems(player, quote, (paid, receipts) =>
             {
-                // 切档后丢弃旧回执。玩家离线时 DSPCore 也会回调，已确认的扣款仍要退还。
+                // 切档后丢弃旧回执。断线时仍要退还已确认的扣款。
                 if (!MP.IsHost || !tickets.TryGetValue(player, out var current) || current != t) return;
-                receipts.Add(result);
-                if (receipts.Count != quote.Length) return;
                 try
                 {
-                    bool paid = receipts.All(p => p.Status == PlayerInventoryResultStatus.Succeeded
-                        && p.ActualCount == p.RequestedCount && p.RemainingCount == 0);
                     if (paid && MP.Ready && GameMain.gameTick <= deadline && Validate(t) && quote.SequenceEqual(t.Costs))
                     {
                         Execute(t, player);
@@ -227,7 +220,7 @@ namespace DSP_Battle
                 {
                     tickets.Remove(player);
                 }
-            }
+            });
         }
 
         internal static bool PayLocal(ActionKind kind, int index = 0)
