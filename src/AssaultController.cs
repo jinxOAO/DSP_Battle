@@ -616,13 +616,14 @@ namespace DSP_Battle
                 lastIdx = 0;
             if (lastIdx >= Configs.assembleTimeMap.Count)
                 lastIdx = Configs.assembleTimeMap.Count - 1;
-            if(DspBattlePlugin.voidInvasionMaxFrequency.Value >= 2)
+            int frequency = DspBattlePlugin.voidInvasionMaxFrequency.Value;
+            if (frequency >= 2)
                 lastIdx = Configs.assembleTimeMap.Count - 1;
 
             if (waveCount >= lastIdx || waveCount < 0)
                 waveCount = lastIdx;
 
-            if (DspBattlePlugin.voidInvasionMaxFrequency.Value >= 3 || waveCount == lastIdx) // 根据config文件设置，如果虚空入侵频率是三级，且是最终频率，则返回五分钟，否则正常返回
+            if (frequency == 3 && waveCount == lastIdx)
                 return 3600 * 5;
             else
                 return Configs.assembleTimeMap[waveCount];

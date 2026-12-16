@@ -158,7 +158,7 @@ namespace DSP_Battle
         }
 
         // 要塞停用期间需求表为空，返回 0 让 DSPCore 选择当前巨构的火箭。
-        internal static int SelectRocket(DysonSphere sphere, int entityId)
+        internal static int SelectRocket(DysonSphere sphere, int planetId, int entityId)
         {
             if (!StarFortress.Enabled) return 0;
             for (int id = 8037; id <= 8039; id++)

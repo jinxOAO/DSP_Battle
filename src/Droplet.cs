@@ -32,6 +32,10 @@ namespace DSP_Battle
 
         public static void InitAll()
         {
+            // 原版在创建首个仓储时才生成此表，水滴 ID 在原版战斗机区间之外。
+            int id = BattleProtos.DropletId;
+            if (id > 0 && StorageComponent.itemIsFighter != null && id < StorageComponent.itemIsFighter.Length)
+                StorageComponent.itemIsFighter[id] = true;
             RendererSphere.DestroyAll();
             for (int i = 0; i < dropletArrayLength; i++)
             {

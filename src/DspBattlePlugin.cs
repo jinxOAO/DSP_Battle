@@ -1,5 +1,4 @@
 ﻿using BepInEx;
-using BepInEx.Configuration;
 using BepInEx.Logging;
 using DSPCore;
 using MoreMegaStructure;
@@ -22,13 +21,12 @@ namespace DSP_Battle
 
         public static System.Random randSeed = new System.Random();
         public static ManualLogSource logger;
-        private static ConfigFile config;
-        public static ConfigEntry<bool> enableBattleBGM;
-        public static ConfigEntry<float> battleBGMVolume;
-        public static ConfigEntry<int> voidInvasionMaxFrequency;
-        public static ConfigEntry<bool> newYearFirework;
-        public static ConfigEntry<bool> fastStart;
-        public static ConfigEntry<bool> invasionActiveByDefault;
+        public static OptionEntry<bool> enableBattleBGM;
+        public static OptionEntry<float> battleBGMVolume;
+        public static OptionEntry<int> voidInvasionMaxFrequency;
+        public static OptionEntry<bool> newYearFirework;
+        public static OptionEntry<bool> fastStart;
+        public static OptionEntry<bool> invasionActiveByDefault;
 
         public static bool isControlDown = false;
         public static bool isShiftDown = false;
@@ -43,7 +41,6 @@ namespace DSP_Battle
         public void Awake()
         {
             logger = Logger;
-            config = Config;
             Configs.Init(Config);
             var mod = DspCore.Bind(this);
             if (!Interop.TryGetService<BattleService>(out var battle, BattleService.ServiceId))
@@ -56,7 +53,7 @@ namespace DSP_Battle
             // 两个模组都完成读档后再应用加成，避免巨构重置会话时清除倍率。
             Lifecycle.OnAfterLoad(RelicFunctionPatcher.RefreshMegaStructures);
             Lifecycle.OnNewGame(RelicFunctionPatcher.RefreshMegaStructures);
-            MegaStructures.RegisterSiloAmmoOverride(GUID + ":fortress", StarFortressSilo.SelectRocket);
+            mod.RegisterSiloAmmoOverride("fortress", StarFortressSilo.SelectRocket);
             mod.KeyBind(GUID + ":event", "打开解译事件链", "BackQuote", () =>
             {
                 if (!VFInput.inputing) UIEventSystem.OnEventButtonClick();
@@ -66,21 +63,13 @@ namespace DSP_Battle
             {
                 if (!VFInput.inputing) UISkillPointsWindow.Switch();
             });
-            Saves.Register(GUID, Export, Import, IntoOtherSave, legacyDspModSaveImport: new DspModSaveImport(Import)
+            mod.Save(Export, Import, IntoOtherSave, CoreLoadOrder.Postload, new DspModSaveImport(Import)
             {
                 BeforeGameImport = _ => Saves.ActivateLegacyProtoIds(GUID, "moddsv")
             });
 
-            enableBattleBGM = Config.Bind<bool>("config", "EnableBattleBGM", true, "Set to false to disable the BGM switching when Icarus is in combat. 设置为false来关闭战斗时的BGM切换。");
-            battleBGMVolume = Config.Bind<float>("config", "BattleBGMVolume", 1.0f, "( 0.0 - 2.0 )Control the Battle BGM's volume, will not affect the vanilla game BGM.  控制战斗音乐的音量大小，不会影响游戏默认BGM的音量。最小为0，最大为2.");
-            voidInvasionMaxFrequency = Config.Bind<int>("config", "voidInvasionMaxFrequency", 1, "(1,2 or 3) Setting to 2 will ignore the dark fog difficulty, and the minimum interval for void invasion at the end of the game is 10 minutes (as before v3.2.4). Setting to 3 will make it to 5min.    将此项设置为2会无视黑雾难度系数，让游戏末期的进攻间隔最小为10min（如同v3.2.4之前的版本），设置为3则会将最小间隔设置为5min.");
-            newYearFirework = config.Bind<bool>("config", "NewYearFirework", true, "");
-            fastStart = config.Bind<bool>("config", "FastStart", true, "Whether fast start option is enabled by default. 快速开局选项是否默认启用。");
-            invasionActiveByDefault = config.Bind<bool>("config", "InvasionActiveByDefault", false, "Whether void invasion option is enabled by default. 虚空入侵选项是否默认启用。");
-
+            RegisterOptions(mod);
             MP.Register(mod);
-            Configs.enableBattleBGM = enableBattleBGM.Value;
-            BattleBGMController.volumeFactor = BattleBGMController.volumeBasic * (float)Maths.Clamp(battleBGMVolume.Value, 0.0f, 2.0f);
             Harmony.CreateAndPatchAll(typeof(DspBattlePlugin));
 
             Harmony.CreateAndPatchAll(typeof(BattleProtos));
@@ -114,6 +103,33 @@ namespace DSP_Battle
                 Harmony.CreateAndPatchAll(typeof(DFGEliteUnits));
 
             EvolveData.levelExps[100] = int.MaxValue; // 防止出现除以0的错误
+        }
+
+        private static void RegisterOptions(ModContext mod)
+        {
+            var options = mod.OptionsSection("config", "DSP_Battle");
+            OptionUi Label(string name, int order) => new OptionUi(DisplayName: name) { Order = order, CanReset = true };
+
+            enableBattleBGM = options.BindBool("EnableBattleBGM", true,
+                "战斗时切换背景音乐。 Switch music during combat.", Label("战斗音乐 / Battle music", 1));
+            battleBGMVolume = options.BindFloatRange("BattleBGMVolume", 1f,
+                "只调整战斗音乐的音量。 Volume multiplier for battle music only.", 0f, 2f,
+                Label("战斗音量倍率 / Volume multiplier", 2), step: 0.05f);
+            voidInvasionMaxFrequency = options.BindIntRange("voidInvasionMaxFrequency", 1,
+                "后期最短间隔由黑雾难度决定，或设为 10 分钟、5 分钟。 Late-game minimum interval by difficulty, 10 min or 5 min.",
+                1, 3, Label("入侵频率 / Invasions\n1 Auto · 2 10min · 3 5min", 3));
+            newYearFirework = options.BindBool("NewYearFirework", true,
+                "跨年时显示烟花。 Show fireworks at New Year.", Label("新年烟花 / New Year fireworks", 4));
+            fastStart = options.BindBool("FastStart", true,
+                "新游戏默认启用快速开局。 Enable fast start by default in new games.", Label("默认快速开局 / Fast start by default", 5));
+            invasionActiveByDefault = options.BindBool("InvasionActiveByDefault", false,
+                "新游戏默认启用虚空入侵。 Enable void invasions by default in new games.", Label("默认虚空入侵 / Invasions by default", 6));
+
+            Configs.enableBattleBGM = enableBattleBGM.Value;
+            enableBattleBGM.Changed += BattleBGMController.SetEnabled;
+            void SetVolume(float value) => BattleBGMController.volumeFactor = BattleBGMController.volumeBasic * value;
+            SetVolume(battleBGMVolume.Value);
+            battleBGMVolume.Changed += SetVolume;
         }
 
         public void Start()
@@ -364,14 +380,7 @@ namespace DSP_Battle
             PlanetBombing.Import(r);
             StarCannonAutoFire.Import(r);
             PlanetBombing.ImportTail(r);
-            Bonuses.Adopt();
-
-            BattleProtos.UnlockTutorials();
-            BattleBGMController.InitWhenLoad();
-
-            if (BattleProtos.DropletId > 0) BattleProtos.ConfigureDroplet();
-
-            if (GameMain.galaxy != null && RendererSphere.dropletSpheres.Count != GameMain.galaxy.starCount) RendererSphere.InitAll();
+            FinishLoad();
         }
 
         public void IntoOtherSave()
@@ -390,14 +399,16 @@ namespace DSP_Battle
 
             PlanetBombing.IntoOtherSave();
             StarCannonAutoFire.IntoOtherSave();
+            FinishLoad();
+        }
+
+        private static void FinishLoad()
+        {
             if (!MP.IsClient) Bonuses.Adopt();
 
             BattleProtos.UnlockTutorials();
             BattleBGMController.InitWhenLoad();
-
-            if (BattleProtos.DropletId > 0) BattleProtos.ConfigureDroplet();
-
-            if (GameMain.galaxy != null && RendererSphere.dropletSpheres.Count != GameMain.galaxy.starCount) RendererSphere.InitAll();
+            RendererSphere.EnsureInit();
         }
 
 

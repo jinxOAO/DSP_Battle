@@ -29,8 +29,12 @@ namespace DSP_Battle
             mod.DataFinalFixes(data =>
             {
                 data.FindItem(DropletId).DescFields = new[] { 81, 82, 80, 59, 11, 1 };
+                TCFVPerformanceMonitor.Register(mod);
+            }, after: new[] { MegaGuid });
+            mod.DataPostLoad(data =>
+            {
+                ConfigureDroplet(data);
                 CompatManager.ResolveProtos(data);
-                TCFVPerformanceMonitor.Register();
             }, after: new[] { MegaGuid, CompatManager.GB_GUID });
         }
 
@@ -72,7 +76,7 @@ namespace DSP_Battle
                 .Icon(Assets + "bosontech").PreTechImplicit(1823).PreItem(5201).LabTech(labAcceptsFog).Matrix(5201, 400).Id;
             ExpTechId = Tech("provide_hash", 1998, "提供算力", 299792458000L, "提供算力名称").AsTechnology()
                 .Position(65, -11).Icon(Assets + "rank10").PreItem(MedalId).Matrix(6006, 2).Id;
-            if (!Protos.TryResolveTechId(MegaPrefix + "nicoll_dyson_beam", out cannonTechId))
+            if (!data.TryResolveTechId(MegaPrefix + "nicoll_dyson_beam", out cannonTechId))
                 throw new InvalidOperationException("Missing MoreMegaStructure technology nicoll_dyson_beam.");
             var guide = Tech("micro_star_guidance", 1997, "微型恒星能量引导", 36000).AsTechnology().Position(69, -3)
                 .PreTech(cannonTechId).PreItem(5201).LabTech(labAcceptsFog).Matrix(5201, 400).Proto;
@@ -128,7 +132,7 @@ namespace DSP_Battle
 
             DropletId = MegaItem(BattleService.DropletKey);
             IntegratedComponentId = MegaItem(BattleService.IntegratedComponentKey);
-            if (!Protos.TryResolveRecipeId(MegaPrefix + "craft_science_rocket", out ScienceRocketRecipeId))
+            if (!data.TryResolveRecipeId(MegaPrefix + "craft_science_rocket", out ScienceRocketRecipeId))
                 throw new InvalidOperationException("Missing MoreMegaStructure recipe craft_science_rocket.");
             rockets.Clear();
             foreach (var key in new[] { "matter_rocket", "science_rocket", "warp_rocket", "assembly_rocket", "crystal_rocket", "cannon_rocket" })
@@ -1156,16 +1160,15 @@ namespace DSP_Battle
 
 
 
-        // 载入时原版已重建战斗机分类表和物品预制体。
-        internal static void ConfigureDroplet()
+        // 模型挂载后才能确定水滴使用的预制体。
+        private static void ConfigureDroplet(ProtoPhaseContext data)
         {
-            var droplet = LDB.items.Select(DropletId);
+            var droplet = data.FindItem(DropletId);
             if (droplet == null) throw new InvalidOperationException($"Missing droplet item {DropletId}.");
             if (droplet.prefabDesc == null || droplet.prefabDesc == PrefabDesc.none)
                 droplet.prefabDesc = new PrefabDesc();
             droplet.prefabDesc.craftUnitMaxMovementSpeed = 30000;
             droplet.prefabDesc.workEnergyPerTick = 500000;
-            StorageComponent.itemIsFighter[DropletId] = true;
         }
 
         // 在import末尾调用

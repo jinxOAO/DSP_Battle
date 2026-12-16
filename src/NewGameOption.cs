@@ -96,7 +96,6 @@ namespace DSP_Battle
                 fastStartObj.GetComponentInChildren<UIButton>().tips.tipText = "快速开局提示".Translate();
                 fastStartObj.GetComponentInChildren<Toggle>().onValueChanged.RemoveAllListeners();
                 fastStartObj.GetComponentInChildren<Toggle>().onValueChanged.AddListener(new UnityEngine.Events.UnityAction<bool>((isOn) => { OnFastStartToggle(isOn); }));
-                fastStartObj.GetComponentInChildren<Toggle>().isOn = DspBattlePlugin.fastStart.Value;
 
                 if (CompatManager.GB)
                 {
@@ -160,14 +159,16 @@ namespace DSP_Battle
                     voidInvasionToggle = voidInvasionToggleObj.GetComponentInChildren<Toggle>();
                     voidInvasionToggle.onValueChanged.RemoveAllListeners();
                     voidInvasionToggle.onValueChanged.AddListener(new UnityEngine.Events.UnityAction<bool>((isOn) => { OnVoidInvasionToggle(isOn); }));
-                    voidInvasionToggleObj.GetComponentInChildren<Toggle>().isOn = DspBattlePlugin.invasionActiveByDefault.Value;
                     voidInvasionUITg = voidInvasionToggleObj.GetComponentInChildren<UIToggle>();
 
                     DFToggle.onValueChanged.AddListener(new UnityEngine.Events.UnityAction<bool>((isOn) => { OnDFToggle(isOn); }));
                 }
 
+                voidInvasionToggle.SetIsOnWithoutNotify(DspBattlePlugin.invasionActiveByDefault.Value);
                 voidInvasionEnabledCache = voidInvasionToggle.isOn ? 1 : -1;
             }
+            if (!CompatManager.GB)
+                fastStartObj.GetComponentInChildren<Toggle>().SetIsOnWithoutNotify(DspBattlePlugin.fastStart.Value);
         }
 
         [HarmonyPostfix]
@@ -320,20 +321,17 @@ namespace DSP_Battle
         public static void OnFastStartToggle(bool isOn)
         {
             DspBattlePlugin.fastStart.Value = isOn;
-            DspBattlePlugin.fastStart.ConfigFile.Save();
         }
 
         public static void OnDFToggle(bool isOn)
         {
-            voidInvasionToggleObj.GetComponentInChildren<Toggle>().isOn = isOn;
-            DspBattlePlugin.invasionActiveByDefault.Value = isOn;
-            DspBattlePlugin.invasionActiveByDefault.ConfigFile.Save();
+            voidInvasionToggle.SetIsOnWithoutNotify(isOn);
+            OnVoidInvasionToggle(isOn);
         }
 
         public static void OnVoidInvasionToggle(bool isOn)
         {
             DspBattlePlugin.invasionActiveByDefault.Value = isOn;
-            DspBattlePlugin.invasionActiveByDefault.ConfigFile.Save();
         }
     }
 }

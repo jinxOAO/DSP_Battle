@@ -35,9 +35,18 @@ namespace DSP_Battle
         public static float volumeBasic = 0.4f;
         public static float volumeFactor = 0.4f;
 
+        internal static void SetEnabled(bool enabled)
+        {
+            bool resume = isOverriding;
+            InitWhenLoad();
+            Configs.enableBattleBGM = enabled;
+            if (enabled) InitAudioSources();
+            else if (resume && BGMController.instance != null) BGMController.Playback(0, 1, 1);
+        }
+
         public static void InitAudioSources()
         {
-            if (!Configs.enableBattleBGM) return;
+            if (!Configs.enableBattleBGM || battleMusics.Count != 0) return;
             Transform BGMParent = GameObject.Find("Audios/BGM").transform;
             GameObject oriAudioSource = GameObject.Find("Audios/BGM/universe-1");
             bgmAB = AssetBundle.LoadFromStream(Assembly.GetExecutingAssembly().GetManifestResourceStream("DSP_Battle.battlebgm"));
@@ -64,7 +73,6 @@ namespace DSP_Battle
 
         public static void InitWhenLoad()
         {
-            if (!Configs.enableBattleBGM) return;
             if (currentMusic >= 0 && currentMusic < musicCnt)
                 battleMusics[currentMusic].Stop();
             if (lastMusic >= 0 && lastMusic < musicCnt)

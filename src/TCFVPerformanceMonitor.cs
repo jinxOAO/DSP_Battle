@@ -8,10 +8,10 @@ namespace DSP_Battle
         private const string Root = DspBattlePlugin.GUID + ":cpu";
         internal static ProfilerSampleHandle MainLogic, Assault, MetaDrive, Damage, Kill, Ballistic, Droplet, EventSys, DrawCall;
 
-        internal static void Register()
+        internal static void Register(ModContext mod)
         {
             ProfilerSampleHandle Entry(string id, string label, string parent = Root) =>
-                Diagnostics.RegisterProfilerEntry(Root + id, DspBattlePlugin.GUID, label.Translate(), parent);
+                mod.RegisterProfilerEntry(Root + id, label.Translate(), parent);
 
             MainLogic = Entry("", "PF深空来敌", null);
             Assault = Entry(".assault", "PF入侵逻辑");

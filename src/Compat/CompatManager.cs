@@ -1,5 +1,4 @@
-﻿using BepInEx.Bootstrap;
-using DSPCore;
+﻿using DSPCore;
 using System.Collections.Generic;
 
 namespace DSP_Battle.src.Compat
@@ -16,8 +15,8 @@ namespace DSP_Battle.src.Compat
 
         internal static void Init()
         {
-            GB = Chainloader.PluginInfos.ContainsKey(GB_GUID);
-            UniverseGenTweak = Chainloader.PluginInfos.ContainsKey("org.soardev.universegentweaks");
+            GB = PatchConditions.PluginLoaded(GB_GUID);
+            UniverseGenTweak = PatchConditions.PluginLoaded("org.soardev.universegentweaks");
         }
 
         internal static int RocketFuelSlot(int[] inputs)
