@@ -1,4 +1,5 @@
-﻿using HarmonyLib;
+﻿using DSPCore;
+using HarmonyLib;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
@@ -23,7 +24,7 @@ namespace DSP_Battle
         public static Text promotionNoticeMainText = null;
         public static Text promotionNoticeSubText = null;
         public static UIButton uiBtn = null;
-        public static Text tipTxtTitle = null;
+        private static int lastUnused = -1, lastExp = -1, lastRank = -1;
         public static Color rank03Color = new Color(0.38f, 0.847f, 1f, 0.7f);
         public static Color rank46Color = new Color(0.823f, 0.22f, 1f, 0.7f);
         public static Color rank79Color = new Color(0.99f, 0.588f, 0.125f, 0.753f);
@@ -65,6 +66,7 @@ namespace DSP_Battle
             }
             rankIcon.sprite = rank[0];
             uiBtn = rankIconObj.GetComponent<UIButton>();
+            uiBtn.BindTooltip(RefreshTooltip, richTitle: true);
             Button rankClickButton = rankIconObj.AddComponent<Button>();
             rankClickButton.onClick.RemoveAllListeners();
             rankClickButton.onClick.AddListener(() => { UISkillPointsWindow.Switch(); });
@@ -127,33 +129,12 @@ namespace DSP_Battle
         }
 
 
-        /// <summary>
-        /// 在创建tip后，将需要设置的title设置为支持richtext
-        /// </summary>
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(UIButtonTip), "Create")]
-        public static void UIButtonTipTitleSetSupportRichText(string title, ref UIButtonTip __result)
+        private static void RefreshTooltip(UIButton button)
         {
-            if (title != null && title.Length > 0 && title[0] == '<') //对于<color=#>形式的标题，修改标题支持richtext
-            {
-                __result.titleComp.supportRichText = true;
-            }
-            //if (uiBtn?.tip != null)
-            //{
-            //    try
-            //    {
-            //        tipTxtTitle = uiBtn.tip.GetComponent<UIButtonTip>().titleComp;
-            //        tipTxtTitle.supportRichText = true;
-            //    }
-            //    catch (Exception) { }
-            //}
+            button.tips.tipTitle = ("gmRank" + Rank.rank).Translate();
+            button.tips.tipText = GetRankInfoText();
         }
 
-        /// <summary>
-        /// 不需要每帧刷新的，但是鼠标移入、升级、读存档等时候需要刷新的
-        /// </summary>
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(UIButton), "OnPointerEnter")]
         public static void ForceRefreshAll()
         {
             if (rankObj == null) return;
@@ -166,6 +147,8 @@ namespace DSP_Battle
             uiBtn.tips.width = 250;
             uiBtn.tips.delay = 0.1f;
             uiBtn.tips.offset = new Vector2(-190, 60);
+            lastUnused = lastExp = lastRank = -1;
+            RefreshTooltip(uiBtn);
             RefreshTextAndMark();
 
             if (uiBtn.tipShowing)
@@ -270,10 +253,16 @@ namespace DSP_Battle
                 expBarImg.fillAmount = expProp < 1 ? expProp : 1;
                 if (uiBtn.tipShowing)
                 {
-                    expText.text = Rank.exp.ToString() + " / " + Configs.expToNextRank[Rank.rank].ToString();
+                    if (lastExp != Rank.exp || lastRank != Rank.rank)
+                    {
+                        lastExp = Rank.exp;
+                        lastRank = Rank.rank;
+                        expText.text = lastExp + " / " + Configs.expToNextRank[lastRank];
+                    }
                 }
                 else
                 {
+                    lastExp = -1;
                     expText.text = "";
                 }
             }
@@ -307,22 +296,10 @@ namespace DSP_Battle
 
         public static void RefreshTextAndMark()
         {
-            //刷新
-            uiBtn.tips.tipTitle = ("gmRank" + Rank.rank.ToString()).Translate();
-            uiBtn.tips.tipText = GetRankInfoText();
-
-            // 有未使用的授权点时，且还能使用时，闪烁感叹号
-            if (SkillPoints.UnusedPoints() > 0 && !SkillPoints.isFullLevel)
+            int unused = SkillPoints.UnusedPoints();
+            if (unused > 0 && !SkillPoints.isFullLevel)
             {
                 attentionMarkObj.SetActive(true);
-                //if (Rank.rank <= 8)
-                //{
-                //    // attentionMarkObj.transform.localPosition = new Vector3(49.5f, -75, 0); // -75
-                //}
-                //else
-                //{
-                //    // attentionMarkObj.transform.localPosition = new Vector3(49.5f, -78, 0); // -78
-                //}
                 int t = (int)(GameMain.instance.timei % 120);
                 float alpha = 0.65f + 0.2f * t / 60;
                 if (t > 60)
@@ -330,7 +307,11 @@ namespace DSP_Battle
                     alpha = 0.85f - 0.2f * (t - 60) / 60;
                 }
                 attentionMarkText.color = new Color(1f, 0.62f, 0.14f, alpha);
-                attentionMarkText.text = SkillPoints.UnusedPoints().ToString(); 
+                if (lastUnused != unused)
+                {
+                    lastUnused = unused;
+                    attentionMarkText.text = unused.ToString();
+                }
             }
             else
             {

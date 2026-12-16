@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using DSPCore;
+using UnityEngine;
 using UnityEngine.UI;
 
 namespace DSP_Battle
@@ -33,32 +34,25 @@ namespace DSP_Battle
             if(guideButtonObj == null)
             {
                 GameObject parentObj = GameObject.Find("UI Root/Overlay Canvas/In Game/Globe Panel");
-                GameObject oriButtonObj = parentObj.transform.Find("button-1-bg").gameObject;
-                GameObject oriSizeObj = parentObj.transform.Find("button-2-bg").gameObject;
-                GameObject oriSize2Obj = oriSizeObj.transform.Find("button-2/icon").gameObject;
-                if (parentObj == null || oriButtonObj == null || oriSizeObj == null || oriSize2Obj == null)
+                if (parentObj == null) return;
+                GameObject oriButtonObj = parentObj.transform.Find("button-1-bg")?.gameObject;
+                GameObject oriSizeObj = parentObj.transform.Find("button-2-bg")?.gameObject;
+                GameObject oriSize2Obj = oriSizeObj?.transform.Find("button-2/icon")?.gameObject;
+                if (oriButtonObj == null || oriSizeObj == null || oriSize2Obj == null)
                     return;
 
                 float size1 = oriSizeObj.GetComponent<RectTransform>().sizeDelta.x;
                 float size2 = oriSize2Obj.GetComponent<RectTransform>().sizeDelta.x;
 
                 UIButton oriUIBtn = oriButtonObj.GetComponent<UIButton>();
-                guideButtonObj = GameObject.Instantiate(oriButtonObj, parentObj.transform);
-                guideButtonObj.name = "button-guide-bombing";
+                guideUIBtn = UiNodeFactory.CloneButton(oriButtonObj, parentObj.transform,
+                    new UiButtonDescriptor("button-guide-bombing", "引导太阳轰炸标题".Translate(), "引导太阳轰炸描述".Translate()), OnGuideButtonClick);
+                guideButtonObj = guideUIBtn.gameObject;
                 guideButtonObj.transform.localScale = Vector3.one;
                 guideButtonObj.transform.localPosition = new Vector3(48, 237, 0);
-                GameObject.DestroyImmediate(guideButtonObj.GetComponent<UIButton>());
-                guideUIBtn = guideButtonObj.AddComponent<UIButton>();
                 guideButton = guideButtonObj.GetComponent<Button>();
-                guideButton.onClick.RemoveAllListeners();
-                guideButton.onClick.AddListener(() => { OnGuideButtonClick(); });
                 guideButtonObj.GetComponent<RectTransform>().sizeDelta = new Vector2(size1, size1);
-                guideUIBtn.tips.tipTitle = "引导太阳轰炸标题".Translate();
-                guideUIBtn.tips.tipText = "引导太阳轰炸描述".Translate();
-                guideUIBtn.tips.corner = oriUIBtn.tips.corner;
-                guideUIBtn.tips.offset = oriUIBtn.tips.offset;
                 guideUIBtn.tips.width = (int)(oriUIBtn.tips.width * 1.5f);
-                guideUIBtn.tips.delay = oriUIBtn.tips.delay;
                 GameObject guideButtonCenterObj = guideButtonObj.transform.Find("button-1").gameObject;
                 GameObject guideButtonIconObj = guideButtonCenterObj.transform.Find("icon").gameObject;
                 guideButtonIconObj.GetComponent<RectTransform>().sizeDelta = new Vector2(size2, size2);
@@ -73,22 +67,13 @@ namespace DSP_Battle
                 guideCircleImg = guideButtonObj.transform.Find("circle").GetComponent<Image>();
                 guideCircleImg.type = Image.Type.Filled;
 
-                purgeButtonObj = GameObject.Instantiate(oriButtonObj, parentObj.transform);
-                purgeButtonObj.name = "button-purge-bombing";
+                purgeUIBtn = UiNodeFactory.CloneButton(oriButtonObj, parentObj.transform,
+                    new UiButtonDescriptor("button-purge-bombing", "呼叫行星清洗标题".Translate(), "呼叫行星清洗描述".Translate()), OnPurgeButtonClick);
+                purgeButtonObj = purgeUIBtn.gameObject;
                 purgeButtonObj.transform.localScale = Vector3.one;
                 purgeButtonObj.transform.localPosition = new Vector3(125, 237, 0);
-                GameObject.DestroyImmediate(purgeButtonObj.GetComponent<UIButton>());
-                purgeUIBtn = purgeButtonObj.AddComponent<UIButton>();
                 purgeButton = purgeButtonObj.GetComponent<Button>();
-                purgeButton.onClick.RemoveAllListeners();
-                purgeButton.onClick.AddListener(() => { OnPurgeButtonClick(); });
                 purgeButtonObj.GetComponent<RectTransform>().sizeDelta = new Vector2(size1, size1);
-                purgeUIBtn.tips.tipTitle = "呼叫行星清洗标题".Translate();
-                purgeUIBtn.tips.tipText = "呼叫行星清洗描述".Translate();
-                purgeUIBtn.tips.corner = oriUIBtn.tips.corner;
-                purgeUIBtn.tips.offset = oriUIBtn.tips.offset;
-                purgeUIBtn.tips.width = oriUIBtn.tips.width;
-                purgeUIBtn.tips.delay = oriUIBtn.tips.delay;
                 GameObject purgeButtonCenterObj = purgeButtonObj.transform.Find("button-1").gameObject;
                 GameObject purgeButtonIconObj = purgeButtonCenterObj.transform.Find("icon").gameObject;
                 purgeButtonIconObj.GetComponent<RectTransform>().sizeDelta = new Vector2(size2, size2);

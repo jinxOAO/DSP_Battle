@@ -1432,8 +1432,6 @@ namespace DSP_Battle
         /// <param name="__instance"></param>
         /// <param name="consumeRegister"></param>
         /// <returns></returns>
-        [HarmonyPrefix]
-        [HarmonyPatch(typeof(TurretComponent), "LoadAmmo")]
         public static bool LoadAmmoPatch(ref TurretComponent __instance, ref int[] consumeRegister)
         {
             if (MP.IsClient) return true;
@@ -1914,8 +1912,6 @@ namespace DSP_Battle
         /// <param name="target"></param>
         /// <param name="caster"></param>
         /// <returns></returns>
-        [HarmonyPrefix]
-        [HarmonyPatch(typeof(SkillSystem), "DamageObject")]
         public static bool DamageObjectPrePatch(ref SkillSystem __instance, ref int damage, ref int slice, ref SkillTarget target, ref SkillTarget caster)
         {
             if (MP.IsClient) return true;
@@ -2098,8 +2094,6 @@ namespace DSP_Battle
             return true;
         }
 
-        [HarmonyPrefix]
-        [HarmonyPatch(typeof(SkillSystem), "DamageGroundObjectByLocalCaster")]
         public static bool DamageGroundObjectByLocalCasterPrePatch(ref SkillSystem __instance, PlanetFactory factory, ref int damage, ref int slice, ref SkillTargetLocal target, ref SkillTargetLocal caster)
         {
             if (MP.IsClient) return true;
@@ -2176,8 +2170,6 @@ namespace DSP_Battle
             return true;
         }
 
-        [HarmonyPrefix]
-        [HarmonyPatch(typeof(SkillSystem), "DamageGroundObjectByRemoteCaster")]
         public static bool DamageGroundObjectByRemoteCastPrePatch(ref SkillSystem __instance, PlanetFactory factory, ref int damage, ref int slice, ref SkillTargetLocal target, ref SkillTarget caster)
         {
             if (MP.IsClient) return true;

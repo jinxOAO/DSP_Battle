@@ -633,8 +633,6 @@ namespace DSP_Battle
         /// <param name="gameData"></param>
         /// <param name="skillSystem"></param>
         /// <returns></returns>
-        [HarmonyPrefix]
-        [HarmonyPatch(typeof(CombatStat), "HandleZeroHp")]
         public static bool ZeroHpInceptor(ref CombatStat __instance, GameData gameData, SkillSystem skillSystem)
         {
             if (MP.IsClient) return true;

@@ -43,7 +43,7 @@ namespace DSP_Battle
             logger = Logger;
             Configs.Init(Config);
             var mod = DspCore.Bind(this);
-            Achievements.BlockCompetitiveUpload(GUID);
+            mod.BlockCompetitiveUpload();
             if (!Interop.TryGetService<BattleService>(out var battle, BattleService.ServiceId))
                 throw new InvalidOperationException("MoreMegaStructure battle.v1 service is unavailable.");
             Battle = battle;
@@ -71,14 +71,19 @@ namespace DSP_Battle
 
             RegisterOptions(mod);
             MP.Register(mod);
+            CombatHooks.Register(new CombatHooks(GUID)
+            {
+                BeforeDamage = RelicFunctionPatcher.DamageObjectPrePatch,
+                BeforeLocalDamage = RelicFunctionPatcher.DamageGroundObjectByLocalCasterPrePatch,
+                BeforeRemoteDamage = RelicFunctionPatcher.DamageGroundObjectByRemoteCastPrePatch,
+                BeforeZeroHp = EventSystem.ZeroHpInceptor,
+                BeforeLoadAmmo = RelicFunctionPatcher.LoadAmmoPatch,
+            });
             Harmony.CreateAndPatchAll(typeof(DspBattlePlugin));
 
-            Harmony.CreateAndPatchAll(typeof(BattleProtos));
             Harmony.CreateAndPatchAll(typeof(NewGameOption));
-            Harmony.CreateAndPatchAll(typeof(UIDialogPatch));
             Harmony.CreateAndPatchAll(typeof(Droplets));
             Harmony.CreateAndPatchAll(typeof(RendererSphere));
-            Harmony.CreateAndPatchAll(typeof(PlanetEngine));
             Harmony.CreateAndPatchAll(typeof(UIRank));
             Harmony.CreateAndPatchAll(typeof(Rank));
             Harmony.CreateAndPatchAll(typeof(BattleBGMController));
@@ -86,7 +91,6 @@ namespace DSP_Battle
             Harmony.CreateAndPatchAll(typeof(RelicFunctionPatcher));
             Harmony.CreateAndPatchAll(typeof(StarFortress));
             Harmony.CreateAndPatchAll(typeof(UIStarFortress));
-            Harmony.CreateAndPatchAll(typeof(StationOrderFixPatch));
             Harmony.CreateAndPatchAll(typeof(DropletFleetPatchers));
             Harmony.CreateAndPatchAll(typeof(EventSystem));
             Harmony.CreateAndPatchAll(typeof(AssaultController));
@@ -132,6 +136,8 @@ namespace DSP_Battle
             SetVolume(battleBGMVolume.Value);
             battleBGMVolume.Changed += SetVolume;
         }
+
+        private void OnDestroy() => CombatHooks.Remove(GUID);
 
         public void Start()
         {

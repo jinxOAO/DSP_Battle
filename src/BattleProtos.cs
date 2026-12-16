@@ -1,6 +1,5 @@
 ﻿using DSPCore;
 using DSP_Battle.src.Compat;
-using HarmonyLib;
 using MoreMegaStructure;
 using System;
 using System.Collections.Generic;
@@ -23,12 +22,26 @@ namespace DSP_Battle
         internal static void Register(ModContext mod)
         {
             AddTranslate(mod);
+            Techs.OnUnlockEffect(UnlockFunctionBegin, DspBattlePlugin.GUID, (history, value, level) =>
+            {
+                Relic.CheckMaxRelic();
+                Relic.PunishmenWhenUnlockRelicSlot();
+            });
+            Techs.SetUnlockEffectText(UnlockFunctionBegin, DspBattlePlugin.GUID, (tech, value) =>
+                "元驱动栏位数量".Translate() + " +" + (int)(value > 0.0 ? value + 0.5 : value - 0.5));
             InitEventProtos(mod);
             mod.Data(AddProtos, after: new[] { MegaGuid });
             mod.DataUpdates(AddRecipes, after: new[] { MegaGuid });
             mod.DataFinalFixes(data =>
             {
                 data.FindItem(DropletId).DescFields = new[] { 81, 82, 80, 59, 11, 1 };
+                Items.SetPropertyDisplay(DropletId, 80, DspBattlePlugin.GUID, () => "伤害".Translate(),
+                    () => Relic.HaveRelic(0, 10)
+                        ? (Configs.dropletAtk / 100).ToString("0.0") + "<color=#61D8FFB8> + " + (Droplets.bonusDamage / 100).ToString("0.0#") + "</color> hp"
+                        : (Configs.dropletAtk / 100).ToString("0.0") + " hp");
+                Items.SetPropertyDisplay(DropletId, 81, DspBattlePlugin.GUID, () => "最大耐久度".Translate(), () => "∞");
+                Items.SetPropertyDisplay(DropletId, 82, DspBattlePlugin.GUID, () => "伤害类型".Translate(),
+                    () => "子弹伤害类型".Translate() + "伤害类型特殊".Translate());
                 TCFVPerformanceMonitor.Register(mod);
             }, after: new[] { MegaGuid });
             mod.DataPostLoad(data =>
@@ -1185,53 +1198,6 @@ namespace DSP_Battle
                 GameMain.history.UnlockTutorial(i);
         }
 
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(GameHistoryData), "UnlockTechFunction")]
-        public static void UnlockTechFunctionPatch(int func, double value, int level)
-        {
-            switch (func)
-            {
-                case UnlockFunctionBegin:
-                    Relic.CheckMaxRelic();
-                    Relic.PunishmenWhenUnlockRelicSlot();
-                    break;
-                default:
-                    break;
-            }
-        }
-
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(TechProto), "UnlockFunctionText")]
-        public static void UnlockFunctionTextPatch(ref TechProto __instance, ref string __result)
-        {
-            string text = "";
-            bool modified = false;
-            for (int i = 0; i < __instance.UnlockFunctions.Length; i++)
-            {
-                int num = __instance.UnlockFunctions[i];
-                double num2 = __instance.UnlockValues[i];
-                int num3 = (int)((num2 > 0.0) ? (num2 + 0.5) : (num2 - 0.5));
-                switch (num)
-                {
-                    case UnlockFunctionBegin:
-                        text = text + "元驱动栏位数量".Translate() + " +" + num3.ToString();
-                        modified = true;
-                        break;
-                }
-                if(i < __instance.UnlockFunctions.Length - 1)
-                {
-                    text += "\r\n";
-                }
-            }
-            if (modified)
-            {
-                if(__result.Length > 0)
-                    __result = __result + "\r\n" + text;
-                else
-                    __result = text;
-            }
-        }
-
         //public static Text infoLabel = null;
         //public static Text infoValue = null;
 
@@ -1942,56 +1908,6 @@ namespace DSP_Battle
                 0.01, // 120+min
                 0.01 // 120+min
             };
-        }
-
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(ItemProto), "GetPropName")]
-        public static void GetPropNamePatch(ref ItemProto __instance, int index, ref string __result)
-        {
-            if (__instance.ID != DropletId) return;
-            if ((ulong)index >= (ulong)((long)__instance.DescFields.Length))
-            {
-                __result = "";
-                return;
-            }
-            switch (__instance.DescFields[index])
-            {
-                case 80:
-                    __result = "伤害".Translate();
-                    break;
-                case 81:
-                    __result = "最大耐久度".Translate();
-                    break;
-                case 82:
-                    __result = "伤害类型".Translate();
-                    return;
-            }
-        }
-
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(ItemProto), "GetPropValue")]
-        public static void GetPropValuePatch(ref ItemProto __instance, int index, ref string __result)
-        {
-            if (__instance.ID != DropletId) return;
-            if ((ulong)index >= (ulong)((long)__instance.DescFields.Length))
-            {
-                __result = "";
-                return;
-            }
-            switch (__instance.DescFields[index])
-            {
-                case 80:
-                    __result = Relic.HaveRelic(0, 10)
-                        ? (Configs.dropletAtk / 100).ToString("0.0") + "<color=#61D8FFB8> + " + (Droplets.bonusDamage / 100).ToString("0.0#") + "</color> hp"
-                        : (Configs.dropletAtk / 100).ToString("0.0") + " hp";
-                    break;
-                case 81:
-                    __result = "∞";
-                    break;
-                case 82:
-                    __result = "子弹伤害类型".Translate() + "伤害类型特殊".Translate();
-                    return;
-            }
         }
     }
 }

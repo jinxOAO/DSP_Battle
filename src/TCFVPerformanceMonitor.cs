@@ -1,5 +1,4 @@
 ﻿using DSPCore;
-using System;
 
 namespace DSP_Battle
 {
@@ -24,19 +23,6 @@ namespace DSP_Battle
             DrawCall = Entry(".render", "PF深空绘制调用");
         }
 
-        internal static Scope Sample(ProfilerSampleHandle handle) => new Scope(handle);
-
-        internal readonly struct Scope : IDisposable
-        {
-            private readonly ProfilerSampleHandle handle;
-
-            internal Scope(ProfilerSampleHandle handle)
-            {
-                this.handle = handle;
-                handle.Begin();
-            }
-
-            public void Dispose() => handle.End();
-        }
+        internal static ProfilerSampleHandle.Scope Sample(ProfilerSampleHandle handle) => handle.Sample();
     }
 }
