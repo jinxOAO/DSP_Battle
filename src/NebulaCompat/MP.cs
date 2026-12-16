@@ -9,7 +9,7 @@ namespace DSP_Battle
 {
     internal static class MP
     {
-        private const string Protocol = "2";
+        private const string Protocol = "3";
         private const string Prefix = GUID + ".mp" + Protocol + ".";
         private const string AutoFire = Prefix + "autoFire";
         private const string Snapshot = "snapshot";
@@ -19,6 +19,7 @@ namespace DSP_Battle
         private static readonly List<Section> sections = new List<Section>();
         private static long room, sequence, baseline;
         private static ModContext mod;
+        private static HostCommand<long> requestSnapshot;
         private static bool ready, loading, clientSession, lobby;
         private static ushort assignedId;
         internal static ushort LocalPlayerId => assignedId != 0 ? assignedId : Multiplayer.Session.LocalPlayerId;
@@ -98,15 +99,15 @@ namespace DSP_Battle
             {
                 snapshotTicks.Remove(player);
                 requests.Remove(player);
-                Transactions.PlayerLeft(player);
                 BombSync.PlayerLeft(player);
                 DropletSync.PlayerLeft(player);
             });
             Lifecycle.OnBeforeLoad(_ => loading = true);
             Lifecycle.OnAfterLoad(() => loading = false);
             Lifecycle.OnNewGame(() => loading = false);
-            RegisterRelay(Snapshot, 0, (_, player) =>
+            requestSnapshot = mod.RegisterHostCommand<long>("mp" + Protocol + "." + Snapshot, (requestRoom, player) =>
             {
+                if (requestRoom != room || !IsRemotePlayer(player)) return;
                 if (snapshotTicks.TryGetValue(player, out long last) && GameMain.gameTick - last < 60) return;
                 snapshotTicks[player] = GameMain.gameTick;
                 Send(Snapshot, w => { w.Write(player); WriteState(w); }, player);
@@ -203,14 +204,13 @@ namespace DSP_Battle
                 if (refreshIn > 0 && --refreshIn == 0)
                 {
                     refreshIn = 180;
-                    Request(Snapshot, _ => { });
+                    requestSnapshot.Invoke(room);
                 }
                 if (!ready) return;
                 AssaultSync.Tick();
                 ProgressSync.RefreshLocalItems();
             }
             if (IsHost) lobby = false;
-            Transactions.Tick();
             DropletSync.Tick();
             if (IsHost && tick % 15 == 0) ProductionSync.Flush();
             if (IsHost && tick % 30 == 0) Publish();
@@ -240,12 +240,14 @@ namespace DSP_Battle
 
         internal static bool Request(string name, Action<BinaryWriter> write)
         {
-            return IsClient && (Ready || name == Snapshot) && Multiplayer.SendHostRelay(Prefix + name, w =>
-            {
-                w.Write(room);
-                w.Write(++sequence);
-                write(w);
-            });
+            return IsClient && Ready && room != 0 && Multiplayer.SendHostRelay(Prefix + name, Encode(write));
+        }
+
+        private static bool IsRemotePlayer(ushort player)
+        {
+            if (!IsHost || !Ready || room == 0 || player == 0 || player == LocalPlayerId) return false;
+            var players = Multiplayer.Session.Players;
+            return players.Count == 0 || players.Contains(player);
         }
 
         internal static void RegisterRelay(string name, int maxBytes, Action<BinaryReader, ushort> handle)
@@ -253,10 +255,8 @@ namespace DSP_Battle
             mod.RegisterHostRelay(Prefix + name, (bytes, context) =>
             {
                 ushort player = context.SenderPlayerId;
-                if (!IsHost || !Ready || room == 0 || context.IsLocalEcho || context.SenderIsHost || player == 0
-                    || bytes.Length < 16 || bytes.Length > 16 + maxBytes) return;
-                var players = Multiplayer.Session.Players;
-                if (players.Count > 0 && !players.Contains(player)) return;
+                if (context.IsLocalEcho || context.SenderIsHost || bytes.Length < 16 || bytes.Length > 16 + maxBytes
+                    || !IsRemotePlayer(player)) return;
                 try
                 {
                     Multiplayer.Read(bytes, r =>
@@ -299,7 +299,7 @@ namespace DSP_Battle
             mod.RegisterPacket(Prefix + name, (bytes, context) =>
             {
                 if (!IsClient || !context.SenderIsHost || context.IsLocalEcho || bytes.Length < 16) return;
-                if (!Ready && (name != Snapshot || refreshIn == 0 || loading || !GameMain.isRunning)) return;
+                if (name == Snapshot ? refreshIn == 0 || loading || !GameMain.isRunning : !Ready) return;
                 Multiplayer.Read(bytes, r =>
                 {
                     if (r.ReadInt64() != room) return;

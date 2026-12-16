@@ -910,23 +910,7 @@ namespace DSP_Battle
                 return true;
 
             int need = Relic.basicMatrixCost << Relic.rollCount;
-            StorageComponent package = GameMain.mainPlayer.package;
-            int num = need;
-            int itemId = 5201;
-
-            for (int i = package.size - 1; i >= 0; i--)
-            {
-                if (package.grids[i].itemId != 0 && (itemId == 0 || package.grids[i].itemId == itemId))
-                {
-                    itemId = package.grids[i].itemId;
-                    if (package.grids[i].count >= num)
-                    {
-                        return true;
-                    }
-                    num -= package.grids[i].count;
-                }
-            }
-            return false;
+            return DSPCore.Multiplayer.TryGetPlayerInventory(0, out var bag) && bag.GetItemCount(5201) >= need;
         }
 
 

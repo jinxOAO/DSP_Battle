@@ -43,6 +43,7 @@ namespace DSP_Battle
             logger = Logger;
             Configs.Init(Config);
             var mod = DspCore.Bind(this);
+            Achievements.BlockCompetitiveUpload(GUID);
             if (!Interop.TryGetService<BattleService>(out var battle, BattleService.ServiceId))
                 throw new InvalidOperationException("MoreMegaStructure battle.v1 service is unavailable.");
             Battle = battle;
@@ -107,7 +108,7 @@ namespace DSP_Battle
 
         private static void RegisterOptions(ModContext mod)
         {
-            var options = mod.OptionsSection("config", "DSP_Battle");
+            var options = mod.OptionsSection("config", "DSP_Battle").ForSettingsPage();
             OptionUi Label(string name, int order) => new OptionUi(DisplayName: name) { Order = order, CanReset = true };
 
             enableBattleBGM = options.BindBool("EnableBattleBGM", true,
@@ -324,16 +325,6 @@ namespace DSP_Battle
                 mainLogo.GetComponent<RawImage>().texture = logoTexture;
             if(escLogo.GetComponent<RawImage>().texture != escLogoTexture)
                 escLogo.GetComponent<RawImage>().texture = escLogoTexture;
-        }
-
-        [HarmonyPostfix]
-        [HarmonyPatch(typeof(UIAbnormalityTip), "_OnInit")]
-        public static void UIAbnormalityTip_OnInit(ref UIAbnormalityTip __instance, ref bool ___isWarned, ref bool ___willClose, ref float ___closeDelayTime)
-        {
-            ___isWarned = true;
-            ___willClose = true;
-            __instance.mainTweener.Play1To0Continuing();
-            ___closeDelayTime = 3f;
         }
 
         [HarmonyPostfix, HarmonyPriority(Priority.Last)]

@@ -1,3 +1,4 @@
+using DSPCore;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -7,21 +8,17 @@ namespace DSP_Battle
     internal static class Transactions
     {
         internal enum ActionKind : byte { Reset, Decision, Roll, Choose, Abort }
+        private const int CostBytes = 2 * sizeof(int);
 
         private sealed class Ticket
         {
-            internal long Id;
             internal int Revision, Index;
             internal ActionKind Kind;
-            internal long Deadline;
-            internal bool Settled, Accepted;
-            internal readonly Dictionary<int, int> Costs = new Dictionary<int, int>();
+            internal string DeliveryKey;
+            internal readonly SortedDictionary<int, int> Costs = new SortedDictionary<int, int>();
         }
 
         private static readonly Dictionary<ushort, Ticket> tickets = new Dictionary<ushort, Ticket>();
-        private static readonly Dictionary<int, (int count, int inc)> paid = new Dictionary<int, (int, int)>();
-        private static long serial, awaiting, retryAt;
-        private static Ticket requested;
         private static PlayerAction_Death respawn;
         private static int respawnMode;
 
@@ -54,18 +51,8 @@ namespace DSP_Battle
                 for (int i = 0; i < right.Length; i++) right[i] = r.ReadInt32();
                 SkillPoints.Allocate(left, right);
             });
-            MP.RegisterRelay("action", 9, Prepare);
-            MP.RegisterPacket("quote", Pay);
-            MP.RegisterRelay("paid", 9, Settle);
-            MP.RegisterPacket("result", r =>
-            {
-                if (r.ReadInt64() != awaiting || awaiting == 0) return;
-                if (!r.ReadBoolean()) Refund();
-                paid.Clear();
-                awaiting = 0;
-                requested = null;
-            });
-            MP.RegisterPacket("reward", r => Grant(0, r.ReadInt32(), r.ReadInt32()));
+            MP.RegisterRelay("action", 9 + byte.MaxValue * CostBytes, Prepare);
+            MP.RegisterPacket("rewardTip", r => Utils.UIItemUp(r.ReadInt32(), r.ReadInt32()));
         }
 
         internal static void Revive(PlayerAction_Death action, int mode)
@@ -95,7 +82,32 @@ namespace DSP_Battle
                 GameMain.mainPlayer.TryAddItemToPackage(item, count, 0, true);
                 Utils.UIItemUp(item, count);
             }
-            else MP.Send("reward", w => { w.Write(item); w.Write(count); }, player);
+            else if (MP.IsHost)
+            {
+                string key = tickets.TryGetValue(player, out var t) ? t.DeliveryKey : DeliveryKey(player);
+                Multiplayer.RequestGivePlayerItem(player, item, count, onResult: result =>
+                {
+                    CheckDelivery(result);
+                    if (result.AnyTransferred && result.ActualCount <= count)
+                        MP.Send("rewardTip", w => { w.Write(item); w.Write(result.ActualCount); }, player);
+                }, reconnectDeliveryKey: key);
+            }
+        }
+
+        private static void CheckDelivery(PlayerInventoryResult result)
+        {
+            // 背包和配送栏放不下的物品由游戏抛出，重复发放会复制物品。
+            if (result.Status == PlayerInventoryResultStatus.Disconnected || result.Status == PlayerInventoryResultStatus.Unavailable)
+                Diagnostics.Warn(DspBattlePlugin.GUID, "delivery",
+                    $"玩家 {result.PlayerId} 的物品 {result.ItemId} × {result.RequestedCount} 未送达，{result.Status}");
+        }
+
+        // DSPCore 重连时按用户名查找待领物品，断线后已无法通过玩家编号查询。
+        private static string DeliveryKey(ushort player)
+        {
+            if (Multiplayer.TryGetPlayerInventory(player, out var bag) && !string.IsNullOrWhiteSpace(bag.Username))
+                return bag.Username;
+            return Multiplayer.TryGetPlayerState(player, out var state) ? state.Username : null;
         }
 
         private static int Revision(ActionKind kind) => kind == ActionKind.Reset ? ProgressSync.SkillRevision :
@@ -103,9 +115,25 @@ namespace DSP_Battle
 
         internal static void Request(ActionKind kind, int index = 0)
         {
-            if (!MP.IsClient || !MP.Ready || awaiting != 0) return;
-            requested = new Ticket { Kind = kind, Index = index, Revision = Revision(kind) };
-            MP.Request("action", w => { w.Write((byte)kind); w.Write(index); w.Write(Revision(kind)); });
+            if (!MP.IsClient || !MP.Ready) return;
+            var t = LocalQuote(kind, index);
+            if (t == null) return;
+            MP.Request("action", w =>
+            {
+                w.Write((byte)kind);
+                w.Write(index);
+                w.Write(t.Revision);
+                foreach (var cost in t.Costs) { w.Write(cost.Key); w.Write(cost.Value); }
+            });
+        }
+
+        private static Ticket LocalQuote(ActionKind kind, int index)
+        {
+            var t = new Ticket { Kind = kind, Index = index, Revision = Revision(kind) };
+            if (!Validate(t)) return null;
+            foreach (var cost in t.Costs)
+                if (GameMain.mainPlayer.package.GetItemCount(cost.Key) < cost.Value) return null;
+            return t;
         }
 
         // 报价和结算共用同一份校验，主机从当前事件和技能表重算所需物品。
@@ -152,107 +180,73 @@ namespace DSP_Battle
 
         private static void Prepare(BinaryReader r, ushort player)
         {
+            if (tickets.ContainsKey(player)) return;
             var t = new Ticket { Kind = (ActionKind)r.ReadByte(), Index = r.ReadInt32(), Revision = r.ReadInt32() };
-            if (tickets.TryGetValue(player, out var old) && !old.Settled && old.Deadline > GameMain.gameTick) return;
-            if (!Validate(t)) return;
+            if (!Validate(t) || r.BaseStream.Length - r.BaseStream.Position != t.Costs.Count * CostBytes) return;
+            foreach (var cost in t.Costs)
+                if (r.ReadInt32() != cost.Key || r.ReadInt32() != cost.Value) return;
             if (t.Costs.Count == 0)
             {
                 Execute(t, player);
                 return;
             }
-            t.Id = ++serial;
-            t.Deadline = GameMain.gameTick + 600;
-            tickets[player] = t;
-            MP.Send("quote", w =>
-            {
-                w.Write(t.Id);
-                w.Write((byte)t.Kind);
-                w.Write(t.Index);
-                w.Write(t.Revision);
-                w.Write(t.Costs.Count);
-                foreach (var entry in t.Costs) { w.Write(entry.Key); w.Write(entry.Value); }
-            }, player);
-        }
 
-        private static void Pay(BinaryReader r)
-        {
-            long id = r.ReadInt64();
-            if (awaiting != 0 || requested == null) return;
-            var t = requested;
-            bool match = (ActionKind)r.ReadByte() == t.Kind && r.ReadInt32() == t.Index && r.ReadInt32() == t.Revision && Validate(t);
-            var bag = GameMain.mainPlayer.package;
-            if (match && r.ReadInt32() == t.Costs.Count)
+            t.DeliveryKey = DeliveryKey(player);
+            tickets.Add(player, t);
+            var quote = t.Costs.ToArray();
+            var receipts = new List<PlayerInventoryResult>(quote.Length);
+            long deadline = GameMain.gameTick + 600;
+            foreach (var cost in quote)
+                Multiplayer.RequestTakePlayerItem(player, cost.Key, cost.Value, Settle);
+
+            void Settle(PlayerInventoryResult result)
             {
-                var remaining = new Dictionary<int, int>(t.Costs);
-                for (int i = 0; i < t.Costs.Count; i++)
+                // 切档后丢弃旧回执。玩家离线时 DSPCore 也会回调，已确认的扣款仍要退还。
+                if (!MP.IsHost || !tickets.TryGetValue(player, out var current) || current != t) return;
+                receipts.Add(result);
+                if (receipts.Count != quote.Length) return;
+                try
                 {
-                    int item = r.ReadInt32(), amount = r.ReadInt32();
-                    if (!remaining.TryGetValue(item, out int need) || amount != need || bag.GetItemCount(item) < amount) match = false;
-                    remaining.Remove(item);
+                    bool paid = receipts.All(p => p.Status == PlayerInventoryResultStatus.Succeeded
+                        && p.ActualCount == p.RequestedCount && p.RemainingCount == 0);
+                    if (paid && MP.Ready && GameMain.gameTick <= deadline && Validate(t) && quote.SequenceEqual(t.Costs))
+                    {
+                        Execute(t, player);
+                        return;
+                    }
+
+                    foreach (var p in receipts)
+                    {
+                        if (!p.AnyTransferred || p.ActualCount > p.RequestedCount) continue;
+                        int inc = (int)System.Math.Min(p.ActualInc, (long)p.ActualCount * Cargo.kIncLevelMax);
+                        Multiplayer.RequestGivePlayerItem(player, p.ItemId, p.ActualCount, inc, CheckDelivery,
+                            reconnectDeliveryKey: t.DeliveryKey);
+                    }
                 }
-            }
-            else match = false;
-            if (match) Take(t.Costs);
-            awaiting = id;
-            if (!Acknowledge())
-            {
-                Refund();
-                awaiting = 0;
-                requested = null;
+                finally
+                {
+                    tickets.Remove(player);
+                }
             }
         }
 
         internal static bool PayLocal(ActionKind kind, int index = 0)
         {
-            var t = new Ticket { Kind = kind, Index = index, Revision = Revision(kind) };
-            if (!Validate(t) || !Take(t.Costs)) return false;
-            paid.Clear();
-            return true;
-        }
-
-        private static bool Take(Dictionary<int, int> costs)
-        {
+            var t = LocalQuote(kind, index);
+            if (t == null) return false;
+            var paid = new List<(int item, int count, int inc)>();
             var bag = GameMain.mainPlayer.package;
-            foreach (var cost in costs)
-                if (bag.GetItemCount(cost.Key) < cost.Value) return false;
-            foreach (var cost in costs)
+            foreach (var cost in t.Costs)
             {
                 int item = cost.Key, n = cost.Value;
                 bag.TakeTailItems(ref item, ref n, out int inc, false);
-                if (n > 0) paid[cost.Key] = (n, inc);
+                if (n > 0) paid.Add((cost.Key, n, inc));
                 if (n == cost.Value) continue;
-                Refund();
+                foreach (var payment in paid)
+                    GameMain.mainPlayer.TryAddItemToPackage(payment.item, payment.count, payment.inc, true);
                 return false;
             }
             return true;
-        }
-
-        private static bool Acknowledge()
-        {
-            retryAt = GameMain.gameTick + 120;
-            return MP.Request("paid", w => { w.Write(awaiting); w.Write(paid.Count > 0); });
-        }
-
-        private static void Settle(BinaryReader r, ushort player)
-        {
-            long id = r.ReadInt64();
-            bool success = r.ReadBoolean();
-            bool accepted = false;
-            if (tickets.TryGetValue(player, out var t) && id == t.Id)
-            {
-                if (!t.Settled)
-                {
-                    t.Settled = true;
-                    var quote = t.Costs.ToArray();
-                    if (success && GameMain.gameTick <= t.Deadline && Validate(t) && quote.SequenceEqual(t.Costs))
-                    {
-                        t.Accepted = true;
-                        Execute(t, player);
-                    }
-                }
-                accepted = t.Accepted;
-            }
-            MP.Send("result", w => { w.Write(id); w.Write(accepted); }, player);
         }
 
         private static void Execute(Ticket t, ushort player)
@@ -268,28 +262,11 @@ namespace DSP_Battle
             MP.Publish();
         }
 
-        private static void Refund()
-        {
-            foreach (var item in paid)
-                GameMain.mainPlayer.TryAddItemToPackage(item.Key, item.Value.count, item.Value.inc, true);
-            paid.Clear();
-        }
-
-        internal static void Tick()
-        {
-            if (MP.IsClient && awaiting != 0 && GameMain.gameTick >= retryAt) Acknowledge();
-        }
-
-        internal static void PlayerLeft(ushort player) => tickets.Remove(player);
-
         internal static void Reset()
         {
             tickets.Clear();
             respawn = null;
             Relic.isUsingResurrectCoin = false;
-            paid.Clear();
-            requested = null;
-            serial = awaiting = retryAt = 0;
         }
     }
 }

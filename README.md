@@ -30,15 +30,19 @@ Keep the matching `.moddsv` file next to your old save so DSPCore can import the
 
 ### Settings / 游戏设置
 
-Open **Settings → DSPCore → DSP_Battle** to adjust battle music, volume, invasion frequency, New Year fireworks and the defaults for new games. Click **Apply** to hear audio changes immediately. The mod keeps your existing `.cfg` settings.
+Open **Settings → Mod Settings → DSP_Battle** to adjust battle music, volume, invasion frequency, New Year fireworks and the defaults for new games. Click **Apply** to hear audio changes immediately. The mod keeps your existing `.cfg` settings.
 
-在**设置 → DSPCore → DSP_Battle** 中可以调整战斗音乐、音量、虚空入侵频率和新年烟花，也可以设置新游戏是否默认开启快速开局和虚空入侵。点击“应用”后，音乐设置立即生效。原有 `.cfg` 配置会继续使用。
+在**设置 → 模组设置 → DSP_Battle** 中可以调整战斗音乐、音量、虚空入侵频率和新年烟花，也可以设置新游戏是否默认开启快速开局和虚空入侵。点击“应用”后，音乐设置立即生效。原有 `.cfg` 配置会继续使用。
 
 ### Multiplayer / 联机
 
 For multiplayer, everyone needs matching builds of DSPCore, MoreMegaStructure and They Come From Void, plus Nebula with the DSPCore bridge enabled. The host controls game start and invasion timing. Players share merit, authorization points, meta drives and event progress.
 
 联机时，请所有玩家使用相同版本的 DSPCore、更多巨构和深空来敌，并在 Nebula 中启用 DSPCore 联机桥（内置桥或 `DSPCore.NebulaAdapter`）。开局选项和入侵频率以房主设置为准。所有玩家共享功勋、授权点、元驱动和事件进度。单机游玩无需安装 Nebula。
+
+If you disconnect while the host is sending a reward or refund, rejoin the same save with the same username. DSPCore uses that name to deliver pending items.
+
+如果房主发放奖励或退还物品时你掉线了，请用原来的用户名重新加入同一存档。DSPCore 会按用户名补发待领物品。
 
 ## Compatibility / 兼容性
 This mod is compatible with GenesisBook now.    
