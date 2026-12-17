@@ -1,4 +1,5 @@
-﻿using System;
+﻿using DSPCore;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
@@ -1182,6 +1183,7 @@ namespace DSP_Battle
                     uibtn.tips.offset = Vector2.zero;
                     uibtn.tips.width = 300;
                     uibtn.tips.delay = 0.05f;
+                    uibtn.BindTooltip(_ => { }, richTitle: true);
                     relicSlotUIBtns.Add(uibtn);
                     iconObj.AddComponent<Button>();
                     uibtn.button = iconObj.GetComponent<Button>();

@@ -83,14 +83,15 @@ namespace DSP_Battle
             }
 
             // 黑雾矩阵在原版走物品研究，扩展实验室矩阵的模组可改变这项判定。
+            int techPosXBias = CompatManager.GB ? -8 : 0;
             bool labAcceptsFog = Array.IndexOf(LabComponent.matrixIds, 5201) >= 0;
-            BosonTechId = Tech("boson_control", 1999, "玻色子操控", 72000).AsTechnology().Position(65, -7)
+            BosonTechId = Tech("boson_control", 1999, "玻色子操控", 72000).AsTechnology().Position(65 + techPosXBias, -7)
                 .Icon(Assets + "bosontech").PreTechImplicit(1823).PreItem(5201).LabTech(labAcceptsFog).Matrix(5201, 400).Id;
             ExpTechId = Tech("provide_hash", 1998, "提供算力", 299792458000L, "提供算力名称").AsTechnology()
-                .Position(65, -11).Icon(Assets + "rank10").PreItem(MedalId).Matrix(6006, 2).Id;
+                .Position(65 + techPosXBias, -11).Icon(Assets + "rank10").PreItem(MedalId).Matrix(6006, 2).Id;
             if (!data.TryResolveTechId(MegaPrefix + "nicoll_dyson_beam", out cannonTechId))
                 throw new InvalidOperationException("Missing MoreMegaStructure technology nicoll_dyson_beam.");
-            var guide = Tech("micro_star_guidance", 1997, "微型恒星能量引导", 36000).AsTechnology().Position(69, -3)
+            var guide = Tech("micro_star_guidance", 1997, "微型恒星能量引导", 36000).AsTechnology().Position(69 + techPosXBias, -3)
                 .PreTech(cannonTechId).PreItem(5201).LabTech(labAcceptsFog).Matrix(5201, 400).Proto;
             guide.IconPath = "icons/achievement/115";
             GuideTechId = guide.ID;

@@ -5,6 +5,7 @@ namespace DSP_Battle.src.Compat
 {
     internal static class CompatManager
     {
+        internal const string UniverseGenTweak_GUID = "org.soardev.universegentweaks";
         internal const string GB_GUID = "org.LoShin.GenesisBook";
         internal static bool UniverseGenTweak { get; private set; }
         internal static bool GB { get; private set; }
@@ -16,7 +17,7 @@ namespace DSP_Battle.src.Compat
         internal static void Init()
         {
             GB = PatchConditions.PluginLoaded(GB_GUID);
-            UniverseGenTweak = PatchConditions.PluginLoaded("org.soardev.universegentweaks");
+            UniverseGenTweak = PatchConditions.PluginLoaded(UniverseGenTweak_GUID);
         }
 
         internal static int RocketFuelSlot(int[] inputs)

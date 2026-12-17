@@ -39,12 +39,15 @@ namespace DSP_Battle
         public static void Register(ModContext mod)
         {
             modContext = mod;
-            mod.NewGameOptions.Toggle(
-                "fastStart",
-                "快速开局",
-                "快速开局提示",
-                () => DspBattlePlugin.fastStart.Value,
-                OnFastStartToggle);
+            if (!CompatManager.GB)
+            {
+                mod.NewGameOptions.Toggle(
+                    "fastStart",
+                    "快速开局",
+                    "快速开局提示",
+                    () => DspBattlePlugin.fastStart.Value,
+                    OnFastStartToggle);
+            }
         }
 
         [HarmonyPostfix]
@@ -193,7 +196,7 @@ namespace DSP_Battle
             if (MP.IsClient) return;
             if (GameMain.instance.timei == 2)
             {
-                if (modContext != null ? modContext.NewGameOptions.IsEnabled("fastStart") : DspBattlePlugin.fastStart.Value)
+                if (!CompatManager.GB && (modContext != null ? modContext.NewGameOptions.IsEnabled("fastStart") : DspBattlePlugin.fastStart.Value))
                     Init();
 
                 AssaultController.voidInvasionEnabled = DspBattlePlugin.invasionActiveByDefault.Value;

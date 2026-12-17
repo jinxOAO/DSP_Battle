@@ -13,6 +13,8 @@ namespace DSP_Battle
 {
     [BepInPlugin(GUID, "DSP_Battle", Configs.versionString)]
     [BepInDependency(DSPCorePlugin.PluginGuid)]
+    [BepInDependency(CompatManager.UniverseGenTweak_GUID, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(CompatManager.GB_GUID, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("Gnimaerd.DSP.plugin.MoreMegaStructure")]
     public class DspBattlePlugin : BaseUnityPlugin
     {
@@ -21,6 +23,7 @@ namespace DSP_Battle
 
         public static System.Random randSeed = new System.Random();
         public static ManualLogSource logger;
+        public static OptionEntry<int> starCannonRenderLevel;
         public static OptionEntry<bool> enableBattleBGM;
         public static OptionEntry<float> battleBGMVolume;
         public static OptionEntry<int> voidInvasionMaxFrequency;
@@ -60,7 +63,7 @@ namespace DSP_Battle
             Lifecycle.OnAfterLoad(RelicFunctionPatcher.RefreshMegaStructures);
             Lifecycle.OnNewGame(RelicFunctionPatcher.RefreshMegaStructures);
             mod.RegisterSiloAmmoOverride("fortress", StarFortressSilo.SelectRocket);
-            mod.KeyBind(GUID + ":event", "打开解译事件链", "BackQuote", () =>
+            mod.KeyBind(GUID + ":event", "打开解译事件链", CompatManager.GB ? "Ctrl+BackQuote" : "BackQuote", () =>
             {
                 if (!VFInput.inputing) UIEventSystem.OnEventButtonClick();
             });
@@ -117,7 +120,7 @@ namespace DSP_Battle
 
         private static void RegisterOptions(ModContext mod)
         {
-            var options = mod.OptionsSection("config").ForSettingsPage();
+            var options = mod.OptionsSection("config");
             OptionUi Label(string key, int order) => new OptionUi(DisplayName: key)
             {
                 Order = order,
@@ -125,6 +128,9 @@ namespace DSP_Battle
                 Tooltip = key + ".Desc",
             };
 
+            starCannonRenderLevel = options.BindIntRange("StarCannonRenderLevel", 2,
+                "[0-3] Higher Level will provide more star cannon effect and particles but might decrease the UPS and FPS when star cannon is firing. 更高的设置会提供更多的恒星炮特效，但可能会在恒星炮开火时降低帧率，反之则可能提高开火时的帧率。",
+                0, 3);
             enableBattleBGM = options.BindBool("EnableBattleBGM", true,
                 "TCFV.Option.EnableBattleBGM.Desc", Label("TCFV.Option.EnableBattleBGM", 1));
             battleBGMVolume = options.BindFloatRange("BattleBGMVolume", 1f,
@@ -140,6 +146,8 @@ namespace DSP_Battle
             invasionActiveByDefault = options.BindBool("InvasionActiveByDefault", false,
                 "TCFV.Option.InvasionActiveByDefault.Desc", Label("TCFV.Option.InvasionActiveByDefault", 6));
 
+            MoreMegaStructure.StarCannon.renderLevel = starCannonRenderLevel.Value;
+            starCannonRenderLevel.Changed += value => MoreMegaStructure.StarCannon.renderLevel = value;
             Configs.enableBattleBGM = enableBattleBGM.Value;
             enableBattleBGM.Changed += BattleBGMController.SetEnabled;
             void SetVolume(float value) => BattleBGMController.volumeFactor = BattleBGMController.volumeBasic * value;

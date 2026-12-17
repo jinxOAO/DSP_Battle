@@ -1507,6 +1507,7 @@ namespace DSP_Battle
                         long tickEnergy = sphere.energyGenCurrentTick;
                         int damage = (int)(Math.Pow(tickEnergy, 0.5) / Relic.energyPerMegaDamage);
                         if (DspBattlePlugin.Battle.GetMegaType(starIndex) == (int)MoreMegaStructure.EMegaType.StarCannon)
+                            damage *= 2;
                         damage = Relic.BonusDamage(damage, 1);
                         SkillTarget target;
                         SkillTarget caster;
