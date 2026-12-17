@@ -42,7 +42,7 @@ namespace DSP_Battle
         {
             logger = Logger;
             Configs.Init(Config);
-            var mod = DspCore.Bind(this);
+            var mod = DspCore.Bind(this).SetDisplayName("深空来敌", "They Come From Void");
             mod.BlockCompetitiveUpload();
             if (!Interop.TryGetService<BattleService>(out var battle, BattleService.ServiceId))
                 throw new InvalidOperationException("MoreMegaStructure battle.v1 service is unavailable.");
@@ -70,6 +70,7 @@ namespace DSP_Battle
             });
 
             RegisterOptions(mod);
+            NewGameOption.Register(mod);
             MP.Register(mod);
             CombatHooks.Register(new CombatHooks(GUID)
             {
@@ -112,7 +113,7 @@ namespace DSP_Battle
 
         private static void RegisterOptions(ModContext mod)
         {
-            var options = mod.OptionsSection("config", "DSP_Battle").ForSettingsPage();
+            var options = mod.OptionsSection("config").ForSettingsPage();
             OptionUi Label(string name, int order) => new OptionUi(DisplayName: name) { Order = order, CanReset = true };
 
             enableBattleBGM = options.BindBool("EnableBattleBGM", true,

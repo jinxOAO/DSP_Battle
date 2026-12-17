@@ -1,4 +1,5 @@
 ﻿using DSP_Battle.src.Compat;
+using DSPCore;
 using HarmonyLib;
 using System.Linq;
 using UnityEngine;
@@ -8,11 +9,12 @@ namespace DSP_Battle
 {
     class NewGameOption
     {
+        private static ModContext modContext;
+
         public static bool fastStart = false;
-        public static GameObject fastStartObj = null;
         public static GameObject voidInvasionToggleObj = null;
 
-        public static  GameObject oriPropertyMultiplierObj;
+        public static GameObject oriPropertyMultiplierObj;
         public static GameObject oriSeedKeyObj;
 
         public static Image voidInvasionLogo;
@@ -28,12 +30,22 @@ namespace DSP_Battle
         public static float seedKeyObjX = 0;
         public static float seedKeyObjY0 = -251;
         public static float seedKeyObjY1 = -287;
-        public static float fastStartObjY = 0;
         public static float voidInvasionObjY = 0;
         public static float yStep = -36;
 
         public static Toggle DFToggle;
         public static int voidInvasionEnabledCache = 1;
+
+        public static void Register(ModContext mod)
+        {
+            modContext = mod;
+            mod.NewGameOptions.Toggle(
+                "fastStart",
+                "快速开局",
+                "快速开局提示",
+                () => DspBattlePlugin.fastStart.Value,
+                OnFastStartToggle);
+        }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIGalaxySelect), "_OnOpen")]
@@ -53,91 +65,45 @@ namespace DSP_Battle
             oriPropertyMultiplierObj = GameObject.Find("UI Root/Overlay Canvas/Galaxy Select/setting-group/stretch-transform/property-multiplier");
             oriSeedKeyObj = GameObject.Find("UI Root/Overlay Canvas/Galaxy Select/setting-group/stretch-transform/seed-key");
 
-            if (fastStartObj == null)
-            {
-                if (oriSettingObj == null)
-                    return;
-
-                if (oriParent == null)
-                    return;
-
-                int childCount = oriParent.transform.childCount;
-                float lastChildY = 0;
-                for (int i = 0; i < childCount; i++)
-                {
-                    Transform child = oriParent.transform.GetChild(i);
-                    if (child.name == "seed-key")
-                    {
-                        seedKeyObjY0 = child.localPosition.y + yStep;
-                    }
-                    else if (child.name == "property-multiplier")
-                    {
-                        propertyObjY0 = child.localPosition.y + yStep;
-                    }
-                    else if (child.localPosition.y < lastChildY)
-                    {
-                        lastChildY = child.localPosition.y;
-                    }
-                }
-
-                fastStartObjY = lastChildY + yStep;
-                voidInvasionObjY = fastStartObjY + yStep;
-                seedKeyObjY1 = seedKeyObjY0 + yStep;
-                propertyObjY1 = propertyObjY0 + yStep;
-
-                fastStartObj = GameObject.Instantiate(oriSettingObj);
-                fastStartObj.name = "fast-start-mode";
-                fastStartObj.transform.SetParent(GameObject.Find("UI Root/Overlay Canvas/Galaxy Select/setting-group/stretch-transform").transform, false);
-                fastStartObj.transform.localPosition = new Vector3(0, fastStartObjY, 0);
-                //if(CompatManager.UniverseGenTweak)
-                //    fastStartObj.transform.localPosition = new Vector3(400, -144, 0);
-                fastStartObj.GetComponent<Text>().text = "快速开局".Translate();
-                fastStartObj.GetComponentInChildren<UIButton>().tips.tipTitle = "快速开局".Translate();
-                fastStartObj.GetComponentInChildren<UIButton>().tips.tipText = "快速开局提示".Translate();
-                fastStartObj.GetComponentInChildren<Toggle>().onValueChanged.RemoveAllListeners();
-                fastStartObj.GetComponentInChildren<Toggle>().onValueChanged.AddListener(new UnityEngine.Events.UnityAction<bool>((isOn) => { OnFastStartToggle(isOn); }));
-
-                if (CompatManager.GB)
-                {
-                    fastStartObj.SetActive(false);
-                    fastStart = false;
-                    voidInvasionObjY -= yStep;
-                    seedKeyObjY0 -= yStep;
-                    propertyObjY0 -= yStep;
-                    seedKeyObjY1 -= yStep;
-                    propertyObjY1 -= yStep;
-                }
-                //else
-                //{
-                //    GameObject oriDFToggleObj = GameObject.Find("UI Root/Overlay Canvas/Galaxy Select/setting-group/stretch-transform/DF-toggle");
-                //    oriDFToggleObj.transform.localPosition = new Vector3(0, -180, 0);
-                //    oriPropertyMultiplierObj.transform.localPosition = new Vector3(0, -225, 0);
-                //    oriSeedKeyObj.transform.localPosition = new Vector3(0, -251, 0);
-
-                //    if (CompatManager.UniverseGenTweak)
-                //    {
-                //        oriDFToggleObj.transform.localPosition = new Vector3(400, -180, 0);
-
-                //        oriSeedKeyObj.transform.localPosition = new Vector3(0, -251, 0);
-                //    }
-                //}
-            }
             if (Configs.enableVoidInvasionUpdate)
             {
                 if (voidInvasionToggleObj == null)
                 {
+                    if (oriSettingObj == null || oriParent == null)
+                        return;
+
+                    int childCount = oriParent.transform.childCount;
+                    float lastChildY = 0;
+                    for (int i = 0; i < childCount; i++)
+                    {
+                        Transform child = oriParent.transform.GetChild(i);
+                        if (child.name == "seed-key")
+                        {
+                            seedKeyObjY0 = child.localPosition.y;
+                        }
+                        else if (child.name == "property-multiplier")
+                        {
+                            propertyObjY0 = child.localPosition.y;
+                        }
+                        else if (child.localPosition.y < lastChildY)
+                        {
+                            lastChildY = child.localPosition.y;
+                        }
+                    }
+
+                    voidInvasionObjY = lastChildY + yStep;
+                    seedKeyObjY1 = seedKeyObjY0 + yStep;
+                    propertyObjY1 = propertyObjY0 + yStep;
+
                     GameObject oriToggleWithIcon = GameObject.Find("UI Root/Overlay Canvas/Galaxy Select/setting-group/stretch-transform/DF-toggle/check-box");
                     DFToggle = oriToggleWithIcon.GetComponent<Toggle>();
 
                     voidInvasionToggleObj = GameObject.Instantiate(oriSettingObj);
                     voidInvasionToggleObj.name = "void-invasion-toggle";
-                    voidInvasionToggleObj.transform.SetParent(GameObject.Find("UI Root/Overlay Canvas/Galaxy Select/setting-group/stretch-transform").transform, false);
-                    //GameObject.DestroyImmediate(voidInvasionToggleObj.transform.Find("CheckBox"));
+                    voidInvasionToggleObj.transform.SetParent(oriParent.transform, false);
                     voidInvasionToggleObj.transform.Find("CheckBox").gameObject.SetActive(false);
                     voidInvasionToggleObj.transform.localScale = Vector3.one;
                     voidInvasionToggleObj.transform.localPosition = new Vector3(0, voidInvasionObjY, 0);
-                    //if (CompatManager.UniverseGenTweak)
-                    //    voidInvasionToggleObj.transform.localPosition = new Vector3(400, -216, 0);
 
                     GameObject VICheckBoxObj = GameObject.Instantiate(oriToggleWithIcon, voidInvasionToggleObj.transform);
                     VICheckBoxObj.transform.localScale = Vector3.one;
@@ -167,18 +133,12 @@ namespace DSP_Battle
                 voidInvasionToggle.SetIsOnWithoutNotify(DspBattlePlugin.invasionActiveByDefault.Value);
                 voidInvasionEnabledCache = voidInvasionToggle.isOn ? 1 : -1;
             }
-            if (!CompatManager.GB)
-                fastStartObj.GetComponentInChildren<Toggle>().SetIsOnWithoutNotify(DspBattlePlugin.fastStart.Value);
         }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(UIGalaxySelect), "_OnClose")]
         public static void UIGalaxySelect_OnClose(ref UIGalaxySelect __instance)
         {
-            //if(fastStartObj != null)
-            //    GameObject.Destroy(fastStartObj);
-            //if (voidInvasionToggleObj != null)
-            //    GameObject.Destroy(voidInvasionToggleObj);    
         }
 
 
@@ -186,9 +146,7 @@ namespace DSP_Battle
         [HarmonyPatch(typeof(UIGalaxySelect), "_OnUpdate")]
         public static void UIGalaxySelect_OnUpdate(ref UIGalaxySelect __instance, GameDesc ___gameDesc)
         {
-            if (fastStartObj != null)
-                fastStartObj.GetComponent<Text>().text = "快速开局".Translate();
-            if (Configs.enableVoidInvasionUpdate)
+            if (Configs.enableVoidInvasionUpdate && voidInvasionToggleObj != null)
             {
                 if (___gameDesc.isCombatMode)
                 {
@@ -233,9 +191,9 @@ namespace DSP_Battle
         public static void LogicFramePostfix(ref GameLogic __instance)
         {
             if (MP.IsClient) return;
-            if(GameMain.instance.timei == 2)
+            if (GameMain.instance.timei == 2)
             {
-                if (DspBattlePlugin.fastStart.Value && !CompatManager.GB)
+                if (modContext != null ? modContext.NewGameOptions.IsEnabled("fastStart") : DspBattlePlugin.fastStart.Value)
                     Init();
 
                 AssaultController.voidInvasionEnabled = DspBattlePlugin.invasionActiveByDefault.Value;
