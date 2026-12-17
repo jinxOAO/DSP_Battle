@@ -42,7 +42,12 @@ namespace DSP_Battle
         {
             logger = Logger;
             Configs.Init(Config);
-            var mod = DspCore.Bind(this).SetDisplayName("深空来敌", "They Come From Void");
+            var mod = DspCore.Bind(this);
+            mod.Localization.LoadResourceAssemblyByLanguage(
+                "DSP_Battle.Resource.dll",
+                "DSP_Battle.Resource.Locale.",
+                defaultLanguage: "zh-CN");
+            mod.SetDisplayName("TCFV.ModTitle");
             mod.BlockCompetitiveUpload();
             if (!Interop.TryGetService<BattleService>(out var battle, BattleService.ServiceId))
                 throw new InvalidOperationException("MoreMegaStructure battle.v1 service is unavailable.");
@@ -59,7 +64,6 @@ namespace DSP_Battle
             {
                 if (!VFInput.inputing) UIEventSystem.OnEventButtonClick();
             });
-            mod.Text("TCFV.OpenSkills", "打开授权面板", "Open authorization panel");
             mod.KeyBind(GUID + ":skills", "TCFV.OpenSkills", "L", () =>
             {
                 if (!VFInput.inputing) UISkillPointsWindow.Switch();
@@ -114,22 +118,27 @@ namespace DSP_Battle
         private static void RegisterOptions(ModContext mod)
         {
             var options = mod.OptionsSection("config").ForSettingsPage();
-            OptionUi Label(string name, int order) => new OptionUi(DisplayName: name) { Order = order, CanReset = true };
+            OptionUi Label(string key, int order) => new OptionUi(DisplayName: key)
+            {
+                Order = order,
+                CanReset = true,
+                Tooltip = key + ".Desc",
+            };
 
             enableBattleBGM = options.BindBool("EnableBattleBGM", true,
-                "战斗时切换背景音乐。 Switch music during combat.", Label("战斗音乐 / Battle music", 1));
+                "TCFV.Option.EnableBattleBGM.Desc", Label("TCFV.Option.EnableBattleBGM", 1));
             battleBGMVolume = options.BindFloatRange("BattleBGMVolume", 1f,
-                "只调整战斗音乐的音量。 Volume multiplier for battle music only.", 0f, 2f,
-                Label("战斗音量倍率 / Volume multiplier", 2), step: 0.05f);
+                "TCFV.Option.BattleBGMVolume.Desc", 0f, 2f,
+                Label("TCFV.Option.BattleBGMVolume", 2), step: 0.05f);
             voidInvasionMaxFrequency = options.BindIntRange("voidInvasionMaxFrequency", 1,
-                "后期最短间隔由黑雾难度决定，或设为 10 分钟、5 分钟。 Late-game minimum interval by difficulty, 10 min or 5 min.",
-                1, 3, Label("入侵频率 / Invasions\n1 Auto · 2 10min · 3 5min", 3));
+                "TCFV.Option.VoidInvasionMaxFrequency.Desc",
+                1, 3, Label("TCFV.Option.VoidInvasionMaxFrequency", 3));
             newYearFirework = options.BindBool("NewYearFirework", true,
-                "跨年时显示烟花。 Show fireworks at New Year.", Label("新年烟花 / New Year fireworks", 4));
+                "TCFV.Option.NewYearFirework.Desc", Label("TCFV.Option.NewYearFirework", 4));
             fastStart = options.BindBool("FastStart", true,
-                "新游戏默认启用快速开局。 Enable fast start by default in new games.", Label("默认快速开局 / Fast start by default", 5));
+                "TCFV.Option.FastStart.Desc", Label("TCFV.Option.FastStart", 5));
             invasionActiveByDefault = options.BindBool("InvasionActiveByDefault", false,
-                "新游戏默认启用虚空入侵。 Enable void invasions by default in new games.", Label("默认虚空入侵 / Invasions by default", 6));
+                "TCFV.Option.InvasionActiveByDefault.Desc", Label("TCFV.Option.InvasionActiveByDefault", 6));
 
             Configs.enableBattleBGM = enableBattleBGM.Value;
             enableBattleBGM.Changed += BattleBGMController.SetEnabled;
